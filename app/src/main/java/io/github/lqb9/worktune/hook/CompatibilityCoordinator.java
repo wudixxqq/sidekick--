@@ -2,6 +2,7 @@ package io.github.lqb9.worktune.hook;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.lang.reflect.Method;
@@ -49,7 +50,14 @@ final class CompatibilityCoordinator {
             ClassLoader targetClassLoader,
             SharedPreferences featurePreferences) {
         try {
+            long startedAt = SystemClock.elapsedRealtime();
             ApkIdentity identity = ApkIdentity.from(context);
+            module.log(
+                    Log.INFO,
+                    TAG,
+                    "Resolver scan starting: versionCode=" + identity.versionCode()
+                            + ", sources=" + identity.sourcePaths().size()
+                            + ", fingerprint=" + identity.fingerprint().substring(0, 12));
             ResolutionCache cache = new ResolutionCache(context, identity);
             ResolverEngine engine = new ResolverEngine(identity, cache, targetClassLoader);
             Map<String, ResolutionOutcome> outcomes = engine.resolveAll(FeatureCatalog.all());
@@ -61,6 +69,11 @@ final class CompatibilityCoordinator {
                         "Resolver " + outcome.featureId() + " => "
                                 + outcome.status() + " (" + outcome.detail() + ")");
             }
+            module.log(
+                    Log.INFO,
+                    TAG,
+                    "Resolver scan finished safely in "
+                            + (SystemClock.elapsedRealtime() - startedAt) + " ms");
 
             ResolutionOutcome readReceipt = outcomes.get(FeatureCatalog.READ_RECEIPT_GUARD);
             if (readReceipt != null && readReceipt.isResolved()) {

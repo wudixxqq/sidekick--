@@ -15,12 +15,16 @@ public final class FeatureCatalog {
         return List.of(
                 new FeatureSpec(
                         READ_RECEIPT_GUARD,
-                        List.of("doSendReceiptionAck"),
+                        List.of(
+                                "doSendReceiptionAck",
+                                "doSendReceiptionAck invalide msg"),
                         "boolean",
                         Collections.singletonList(null)),
                 new FeatureSpec(
                         CHECKIN_PHOTO_PIPELINE,
-                        List.of("CameraPostWaterMarkHelper"),
+                        List.of(
+                                "CameraPostWaterMarkHelper",
+                                "6909e854:unknown"),
                         "android.graphics.Bitmap",
                         Arrays.asList("android.graphics.Bitmap", null)));
     }

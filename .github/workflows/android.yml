@@ -34,6 +34,9 @@ jobs:
       - name: Check repository boundary
         run: ./scripts/check-repository.sh
 
+      - name: Check offline validator syntax
+        run: python3 -m py_compile tools/validate_resolver.py
+
       - name: Test, lint and build
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
 

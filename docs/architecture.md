@@ -10,9 +10,11 @@ WorkTune 把“找到 Hook 点”和“改变运行行为”分离。解析失�
 2. 入口 Hook Android 框架稳定方法 `Application.attach(Context)`，取得目标上下文与真实 ClassLoader。
 3. `ApkIdentity` 根据包名、versionCode、base/split APK 路径、长度和修改时间生成 SHA-256 身份。
 4. `ResolutionCache` 尝试加载该身份下的解析结果，并用未初始化类的反射再次核对。
-5. 缓存缺失时，后台线程只创建一个 `DexKitBridge`，批量执行各功能的声明式查询。
+5. 缓存缺失时，后台线程依次扫描 base APK 和各 split APK；每个来源只创建一个 `DexKitBridge`，跨来源汇总并去重候选。
 6. 只有候选数为 1、返回类型和参数结构均通过复核时才缓存并交给功能层。
 7. Hook 使用保护型异常模式；任何解析或功能异常都会记录并安全退出。
+
+只有所有 APK 来源都扫描成功后才采用结果。任一 split APK 无法读取时，未缓存功能保持关闭，避免在不完整搜索空间中错误地把候选判定为唯一。
 
 ## 稳定性层级
 

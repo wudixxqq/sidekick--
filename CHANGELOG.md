@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.2
+
+- 添加可重复执行的跨版本离线解析验证器。
+- 收紧已读回执与图片链路的语义证据组合。
+- 将 base APK 和 split APK 作为一个完整、失败即关闭的候选集合扫描。
+
 ## 0.1.0-alpha.1
 
 - 建立 WorkTune 品牌与现代 LSPosed API 102 工程。

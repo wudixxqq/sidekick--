@@ -5,6 +5,8 @@ local.properties
 .idea/
 *.iml
 .kotlin/
+__pycache__/
+*.py[cod]
 
 # Signing material and credentials
 *.jks
@@ -29,6 +31,7 @@ jadx-output/
 apktool-output/
 decompiled/
 captures/
+*.local.json
 
 # OS / editor
 .DS_Store

@@ -17,12 +17,19 @@ public final class ApkIdentity {
     private final long versionCode;
     private final String fingerprint;
     private final String sourcePath;
+    private final List<String> sourcePaths;
 
-    private ApkIdentity(String packageName, long versionCode, String fingerprint, String sourcePath) {
+    private ApkIdentity(
+            String packageName,
+            long versionCode,
+            String fingerprint,
+            String sourcePath,
+            List<String> sourcePaths) {
         this.packageName = packageName;
         this.versionCode = versionCode;
         this.fingerprint = fingerprint;
         this.sourcePath = sourcePath;
+        this.sourcePaths = Collections.unmodifiableList(new ArrayList<>(sourcePaths));
     }
 
     public static ApkIdentity from(Context context) throws Exception {
@@ -32,20 +39,31 @@ public final class ApkIdentity {
                 ? info.getLongVersionCode()
                 : info.versionCode;
 
-        List<String> paths = new ArrayList<>();
-        if (context.getApplicationInfo().sourceDir != null) {
-            paths.add(context.getApplicationInfo().sourceDir);
+        String sourcePath = context.getApplicationInfo().sourceDir;
+        if (sourcePath == null) {
+            throw new IllegalStateException("Target base APK path is unavailable");
         }
+
+        List<String> paths = new ArrayList<>();
+        paths.add(sourcePath);
         String[] splitPaths = context.getApplicationInfo().splitSourceDirs;
         if (splitPaths != null) {
-            paths.addAll(Arrays.asList(splitPaths));
+            List<String> orderedSplits = new ArrayList<>(Arrays.asList(splitPaths));
+            orderedSplits.removeAll(Collections.singleton(null));
+            Collections.sort(orderedSplits);
+            for (String splitPath : orderedSplits) {
+                if (!paths.contains(splitPath)) {
+                    paths.add(splitPath);
+                }
+            }
         }
-        Collections.sort(paths);
 
         StringBuilder identity = new StringBuilder(packageName)
                 .append('|')
                 .append(versionCode);
-        for (String path : paths) {
+        List<String> fingerprintPaths = new ArrayList<>(paths);
+        Collections.sort(fingerprintPaths);
+        for (String path : fingerprintPaths) {
             File file = new File(path);
             identity.append('|')
                     .append(path)
@@ -59,7 +77,8 @@ public final class ApkIdentity {
                 packageName,
                 versionCode,
                 sha256(identity.toString()),
-                context.getApplicationInfo().sourceDir);
+                sourcePath,
+                paths);
     }
 
     private static String sha256(String value) throws Exception {
@@ -86,6 +105,10 @@ public final class ApkIdentity {
 
     public String sourcePath() {
         return sourcePath;
+    }
+
+    public List<String> sourcePaths() {
+        return sourcePaths;
     }
 
     public String cacheNamespace() {

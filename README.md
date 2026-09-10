@@ -2,7 +2,7 @@
 
 WorkTune 是一个 clean-room 编写的现代 LSPosed 模块工程，重点解决目标应用升级后混淆类名、方法名变化导致 Hook 失效的问题。
 
-> 当前版本：`0.1.0-alpha.1`。这是兼容层与工程基础，不是旧模块的完整复刻，也没有复制旧 APK 的源码、资源或反编译产物。
+> 当前版本：`0.1.0-alpha.2`。这是兼容层与工程基础，不是旧模块的完整复刻，也没有复制旧 APK 的源码、资源或反编译产物。
 
 ## 当前状态
 
@@ -10,6 +10,8 @@ WorkTune 是一个 clean-room 编写的现代 LSPosed 模块工程，重点解�
 - 使用 DexKit 2.2.0，根据语义字符串、返回类型和参数结构动态定位方法。
 - 匹配结果必须唯一，并在反射层再次校验；找不到或不唯一时单项停用，不冒险 Hook。
 - 缓存键包含包名、版本号和 APK/拆分 APK 的文件身份；升级后自动重新扫描。
+- 扫描范围覆盖 base APK 与全部 split APK；任一来源读取失败时不使用不完整结果。
+- 当前解析契约已对 5.0.10 与 5.0.11 的 20 个 DEX 完成离线验证，两个功能在两个版本中均唯一命中。
 - 已实现“隐藏已读回执”的实验 Hook，默认关闭。
 - 已加入图片处理链的只读定位器，用于验证自动兼容框架；当前不会替换图片。
 - 没有联网、遥测、账号系统或远程配置。
@@ -38,6 +40,18 @@ WorkTune 是一个 clean-room 编写的现代 LSPosed 模块工程，重点解�
 ```
 
 生成文件位于 `app/build/outputs/apk/debug/`。GitHub Actions 会执行仓库泄漏检查、单元测试、Lint 和 Debug 构建。
+
+## 离线兼容验证
+
+仓库提供独立验证器，用与运行时解析器相同的字符串、返回类型和参数结构规则检查本地 APK。APK 和生成报告均不得提交：
+
+```bash
+python -m pip install -r tools/requirements.txt
+python tools/validate_resolver.py /path/to/version-a.apk /path/to/version-b.apk \
+  --output resolver-validation.local.json
+```
+
+只有每个功能在每份 APK 中都恰好得到一个候选时，命令才返回成功。该结果是离线解析门槛，不替代真机 Hook 验证。
 
 ## 使用
 

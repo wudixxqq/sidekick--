@@ -6,6 +6,7 @@ import org.luckypray.dexkit.result.MethodDataList;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,10 +47,31 @@ public final class ResolverEngine {
 
         try {
             loadLibrary();
-            try (DexKitBridge bridge = DexKitBridge.create(identity.sourcePath())) {
-                for (FeatureSpec spec : cacheMisses) {
-                    outcomes.put(spec.id(), resolveWithBridge(bridge, spec));
+            Map<String, Map<String, ResolvedMethod>> candidates = new LinkedHashMap<>();
+            for (FeatureSpec spec : cacheMisses) {
+                candidates.put(spec.id(), new LinkedHashMap<>());
+            }
+
+            List<String> sourcePaths = identity.sourcePaths();
+            for (int sourceIndex = 0; sourceIndex < sourcePaths.size(); sourceIndex++) {
+                try (DexKitBridge bridge = DexKitBridge.create(sourcePaths.get(sourceIndex))) {
+                    collectCandidates(bridge, cacheMisses, candidates);
+                } catch (Exception | LinkageError error) {
+                    String detail = "source " + (sourceIndex + 1) + "/" + sourcePaths.size()
+                            + " scan failed: " + error.getClass().getSimpleName()
+                            + ": " + error.getMessage();
+                    for (FeatureSpec spec : cacheMisses) {
+                        outcomes.put(spec.id(), ResolutionOutcome.failed(
+                                spec.id(), ResolutionStatus.ERROR, detail));
+                    }
+                    return outcomes;
                 }
+            }
+
+            for (FeatureSpec spec : cacheMisses) {
+                outcomes.put(spec.id(), resolveCandidates(
+                        spec,
+                        candidates.get(spec.id()).values()));
             }
         } catch (Exception | LinkageError error) {
             String detail = error.getClass().getSimpleName() + ": " + error.getMessage();
@@ -75,15 +97,30 @@ public final class ResolverEngine {
             }
             return ResolutionOutcome.resolved(
                     spec.id(), ResolutionStatus.RESOLVED_FROM_CACHE, cached);
-        } catch (ReflectiveOperationException | RuntimeException error) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             cache.remove(spec.id());
             return null;
         }
     }
 
-    private ResolutionOutcome resolveWithBridge(DexKitBridge bridge, FeatureSpec spec) {
+    private void collectCandidates(
+            DexKitBridge bridge,
+            List<FeatureSpec> specs,
+            Map<String, Map<String, ResolvedMethod>> candidates) {
+        for (FeatureSpec spec : specs) {
+            MethodDataList found = bridge.findMethod(spec.query());
+            Map<String, ResolvedMethod> featureCandidates = candidates.get(spec.id());
+            for (MethodData item : found) {
+                ResolvedMethod resolved = ResolvedMethod.from(item);
+                featureCandidates.put(resolved.descriptor(), resolved);
+            }
+        }
+    }
+
+    private ResolutionOutcome resolveCandidates(
+            FeatureSpec spec,
+            Collection<ResolvedMethod> candidates) {
         try {
-            MethodDataList candidates = bridge.findMethod(spec.query());
             if (candidates.isEmpty()) {
                 return ResolutionOutcome.failed(
                         spec.id(), ResolutionStatus.NOT_FOUND, "no candidate");
@@ -94,8 +131,7 @@ public final class ResolverEngine {
                         candidates.size() + " candidates; feature disabled");
             }
 
-            MethodData candidate = candidates.get(0);
-            ResolvedMethod resolved = ResolvedMethod.from(candidate);
+            ResolvedMethod resolved = candidates.iterator().next();
             Method reflected = resolved.load(classLoader);
             if (!spec.accepts(reflected)) {
                 return ResolutionOutcome.failed(

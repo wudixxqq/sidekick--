@@ -54,4 +54,16 @@ public final class FeatureSpec {
     public String id() {
         return id;
     }
+
+    public List<String> semanticStrings() {
+        return semanticStrings;
+    }
+
+    public String returnType() {
+        return returnType;
+    }
+
+    public List<String> parameterTypes() {
+        return parameterTypes;
+    }
 }
