@@ -1,20 +1,22 @@
 package io.github.lqb9.worktune.resolver;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.os.Build;
 
 import java.io.File;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
 public final class ApkIdentity {
+    private static final String FINGERPRINT_CACHE = "worktune.apk.content-digests.v1";
+
     private final String packageName;
     private final long versionCode;
+    private final String versionName;
     private final String fingerprint;
     private final String sourcePath;
     private final List<String> sourcePaths;
@@ -22,11 +24,13 @@ public final class ApkIdentity {
     private ApkIdentity(
             String packageName,
             long versionCode,
+            String versionName,
             String fingerprint,
             String sourcePath,
             List<String> sourcePaths) {
         this.packageName = packageName;
         this.versionCode = versionCode;
+        this.versionName = versionName;
         this.fingerprint = fingerprint;
         this.sourcePath = sourcePath;
         this.sourcePaths = Collections.unmodifiableList(new ArrayList<>(sourcePaths));
@@ -58,37 +62,52 @@ public final class ApkIdentity {
             }
         }
 
+        SharedPreferences digestCache = context.getSharedPreferences(
+                FINGERPRINT_CACHE, Context.MODE_PRIVATE);
         StringBuilder identity = new StringBuilder(packageName)
                 .append('|')
                 .append(versionCode);
-        List<String> fingerprintPaths = new ArrayList<>(paths);
-        Collections.sort(fingerprintPaths);
-        for (String path : fingerprintPaths) {
+        for (int i = 0; i < paths.size(); i++) {
+            String path = paths.get(i);
             File file = new File(path);
+            if (!file.isFile() || !file.canRead()) {
+                throw new IllegalStateException("Target APK source is unreadable");
+            }
+            String digest = cachedContentDigest(digestCache, file);
             identity.append('|')
-                    .append(path)
+                    .append(i)
                     .append(':')
                     .append(file.length())
                     .append(':')
-                    .append(file.lastModified());
+                    .append(digest);
         }
 
         return new ApkIdentity(
                 packageName,
                 versionCode,
-                sha256(identity.toString()),
+                info.versionName == null ? "unknown" : info.versionName,
+                FileDigests.sha256(identity.toString()),
                 sourcePath,
                 paths);
     }
 
-    private static String sha256(String value) throws Exception {
-        byte[] digest = MessageDigest.getInstance("SHA-256")
-                .digest(value.getBytes(StandardCharsets.UTF_8));
-        StringBuilder out = new StringBuilder(digest.length * 2);
-        for (byte item : digest) {
-            out.append(String.format("%02x", item & 0xff));
+    private static String cachedContentDigest(
+            SharedPreferences cache,
+            File file) throws Exception {
+        String pathKey = FileDigests.sha256(file.getAbsolutePath());
+        String metadata = file.length() + ":" + file.lastModified();
+        String digest = cache.getString(pathKey + ".digest", null);
+        if (metadata.equals(cache.getString(pathKey + ".metadata", null))
+                && digest != null
+                && digest.length() == 64) {
+            return digest;
         }
-        return out.toString();
+        digest = FileDigests.sha256(file);
+        cache.edit()
+                .putString(pathKey + ".metadata", metadata)
+                .putString(pathKey + ".digest", digest)
+                .apply();
+        return digest;
     }
 
     public String packageName() {
@@ -97,6 +116,10 @@ public final class ApkIdentity {
 
     public long versionCode() {
         return versionCode;
+    }
+
+    public String versionName() {
+        return versionName;
     }
 
     public String fingerprint() {

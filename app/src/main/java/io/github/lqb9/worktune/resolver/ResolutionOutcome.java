@@ -3,36 +3,52 @@ package io.github.lqb9.worktune.resolver;
 public final class ResolutionOutcome {
     private final String featureId;
     private final ResolutionStatus status;
-    private final ResolvedMethod method;
+    private final ResolvedFeature feature;
+    private final int candidateCount;
     private final String detail;
 
     private ResolutionOutcome(
             String featureId,
             ResolutionStatus status,
-            ResolvedMethod method,
+            ResolvedFeature feature,
+            int candidateCount,
             String detail) {
         this.featureId = featureId;
         this.status = status;
-        this.method = method;
+        this.feature = feature;
+        this.candidateCount = candidateCount;
         this.detail = detail;
     }
 
     public static ResolutionOutcome resolved(
             String featureId,
             ResolutionStatus source,
-            ResolvedMethod method) {
-        return new ResolutionOutcome(featureId, source, method, method.descriptor());
+            ResolvedFeature feature) {
+        return new ResolutionOutcome(
+                featureId,
+                source,
+                feature,
+                1,
+                String.join("; ", feature.evidence()));
     }
 
     public static ResolutionOutcome failed(
             String featureId,
             ResolutionStatus status,
             String detail) {
-        return new ResolutionOutcome(featureId, status, null, detail);
+        return failed(featureId, status, 0, detail);
+    }
+
+    public static ResolutionOutcome failed(
+            String featureId,
+            ResolutionStatus status,
+            int candidateCount,
+            String detail) {
+        return new ResolutionOutcome(featureId, status, null, candidateCount, detail);
     }
 
     public boolean isResolved() {
-        return method != null;
+        return feature != null;
     }
 
     public String featureId() {
@@ -43,8 +59,12 @@ public final class ResolutionOutcome {
         return status;
     }
 
-    public ResolvedMethod method() {
-        return method;
+    public ResolvedFeature feature() {
+        return feature;
+    }
+
+    public int candidateCount() {
+        return candidateCount;
     }
 
     public String detail() {

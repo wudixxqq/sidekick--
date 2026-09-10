@@ -43,7 +43,7 @@ public final class WorkTuneModule extends XposedModule {
             Method attach = Application.class.getDeclaredMethod("attach", Context.class);
             attach.setAccessible(true);
             ClassLoader targetClassLoader = param.getClassLoader();
-            hook(attach)
+            XposedInterface.HookHandle bootstrap = hook(attach)
                     .setId("worktune.bootstrap")
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(chain -> {
@@ -59,6 +59,11 @@ public final class WorkTuneModule extends XposedModule {
                         }
                         return result;
                     });
+            if (!attach.equals(bootstrap.getExecutable())) {
+                bootstrap.unhook();
+                throw new IllegalStateException("bootstrap hook handle mismatch");
+            }
+            log(Log.INFO, TAG, "Bootstrap hook verified: actual/expected=1/1");
         } catch (ReflectiveOperationException | RuntimeException error) {
             log(Log.ERROR, TAG, "Unable to install the stable Application bootstrap", error);
         }

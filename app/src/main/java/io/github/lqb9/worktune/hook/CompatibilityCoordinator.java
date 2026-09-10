@@ -5,7 +5,9 @@ import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.util.Log;
 
-import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -38,52 +40,151 @@ final class CompatibilityCoordinator {
         }
 
         Thread worker = new Thread(
-                () -> resolveAndInstall(module, context, targetClassLoader, featurePreferences),
+                () -> resolveInstallAndReport(
+                        module, context, targetClassLoader, featurePreferences),
                 "WorkTune-Resolver");
         worker.setDaemon(true);
         worker.start();
     }
 
-    private static void resolveAndInstall(
+    private static void resolveInstallAndReport(
             XposedModule module,
             Context context,
             ClassLoader targetClassLoader,
             SharedPreferences featurePreferences) {
+        long startedAt = SystemClock.elapsedRealtime();
+        ApkIdentity identity = null;
+        Map<String, ResolutionOutcome> outcomes = new LinkedHashMap<>();
+        List<HookInstallResult> hookResults = new ArrayList<>();
+        String fatalError = null;
         try {
-            long startedAt = SystemClock.elapsedRealtime();
-            ApkIdentity identity = ApkIdentity.from(context);
+            identity = ApkIdentity.from(context);
             module.log(
                     Log.INFO,
                     TAG,
                     "Resolver scan starting: versionCode=" + identity.versionCode()
                             + ", sources=" + identity.sourcePaths().size()
-                            + ", fingerprint=" + identity.fingerprint().substring(0, 12));
-            ResolutionCache cache = new ResolutionCache(context, identity);
-            ResolverEngine engine = new ResolverEngine(identity, cache, targetClassLoader);
-            Map<String, ResolutionOutcome> outcomes = engine.resolveAll(FeatureCatalog.all());
+                            + ", APK content fingerprint="
+                            + identity.fingerprint().substring(0, 12));
+            ResolverEngine engine = new ResolverEngine(
+                    identity,
+                    new ResolutionCache(context, identity),
+                    targetClassLoader);
+            outcomes = engine.resolveAll(FeatureCatalog.resolvers());
 
             for (ResolutionOutcome outcome : outcomes.values()) {
                 module.log(
                         outcome.isResolved() ? Log.INFO : Log.WARN,
                         TAG,
                         "Resolver " + outcome.featureId() + " => "
-                                + outcome.status() + " (" + outcome.detail() + ")");
+                                + outcome.status() + ", candidates="
+                                + outcome.candidateCount() + " (" + outcome.detail() + ")");
             }
+
+            installOne(
+                    module,
+                    context,
+                    targetClassLoader,
+                    featurePreferences,
+                    outcomes.get(FeatureCatalog.PHOTO_REPLACEMENT),
+                    hookResults);
+            installOne(
+                    module,
+                    context,
+                    targetClassLoader,
+                    featurePreferences,
+                    outcomes.get(FeatureCatalog.READ_RECEIPT_GUARD),
+                    hookResults);
+            installOne(
+                    module,
+                    context,
+                    targetClassLoader,
+                    featurePreferences,
+                    outcomes.get(FeatureCatalog.ANTI_REVOKE),
+                    hookResults);
+            installOne(
+                    module,
+                    context,
+                    targetClassLoader,
+                    featurePreferences,
+                    outcomes.get(FeatureCatalog.VOICE_FORWARD),
+                    hookResults);
+        } catch (Exception | LinkageError error) {
+            fatalError = describe(error);
+            module.log(Log.ERROR, TAG, "Compatibility startup failed safely", error);
+        } finally {
+            long duration = SystemClock.elapsedRealtime() - startedAt;
+            module.log(Log.INFO, TAG, "Resolver/install pass finished safely in "
+                    + duration + " ms");
+            if (identity != null) {
+                try {
+                    String report = RuntimeDiagnosticReport.create(
+                            identity, duration, outcomes, hookResults, fatalError);
+                    RuntimeDiagnosticReport.publish(context, report);
+                    module.log(Log.INFO, TAG, "Local diagnostic report saved; upload=false");
+                } catch (Exception | LinkageError error) {
+                    module.log(Log.WARN, TAG, "Unable to save local diagnostic report", error);
+                }
+            }
+        }
+    }
+
+    private static void installOne(
+            XposedModule module,
+            Context context,
+            ClassLoader classLoader,
+            SharedPreferences preferences,
+            ResolutionOutcome outcome,
+            List<HookInstallResult> results) {
+        if (outcome == null || !outcome.isResolved()) {
+            return;
+        }
+        HookInstallResult result;
+        try {
+            if (FeatureCatalog.PHOTO_REPLACEMENT.equals(outcome.featureId())) {
+                result = PhotoReplacementHook.install(
+                        module, outcome.feature(), classLoader, context, preferences);
+            } else if (FeatureCatalog.READ_RECEIPT_GUARD.equals(outcome.featureId())) {
+                result = ReadReceiptHook.install(
+                        module, outcome.feature(), classLoader, preferences);
+            } else if (FeatureCatalog.ANTI_REVOKE.equals(outcome.featureId())) {
+                result = AntiRevokeHook.install(
+                        module, outcome.feature(), classLoader, preferences);
+            } else if (FeatureCatalog.VOICE_FORWARD.equals(outcome.featureId())) {
+                result = VoiceForwardHook.install(
+                        module, outcome.feature(), classLoader, preferences);
+            } else {
+                result = new HookInstallResult(
+                        outcome.featureId(), 0, List.of(), "unknown feature");
+            }
+        } catch (Throwable error) {
+            result = new HookInstallResult(
+                    outcome.featureId(), 0, List.of(), describe(error));
+        }
+        results.add(result);
+        if (result.successful()) {
             module.log(
                     Log.INFO,
                     TAG,
-                    "Resolver scan finished safely in "
-                            + (SystemClock.elapsedRealtime() - startedAt) + " ms");
-
-            ResolutionOutcome readReceipt = outcomes.get(FeatureCatalog.READ_RECEIPT_GUARD);
-            if (readReceipt != null && readReceipt.isResolved()) {
-                Method method = readReceipt.method().load(targetClassLoader);
-                ReadReceiptHook.install(module, method, featurePreferences);
-                module.log(Log.INFO, TAG, "Read-receipt guard installed; preference default is off");
-            }
-        } catch (Exception | LinkageError error) {
-            module.log(Log.ERROR, TAG, "Compatibility startup failed safely", error);
+                    "Hook install verified: feature=" + result.featureId()
+                            + ", actual/expected=" + result.actualHookCount()
+                            + "/" + result.expectedHookCount()
+                            + ", descriptors=" + result.installedDescriptors());
+        } else {
+            module.log(
+                    Log.ERROR,
+                    TAG,
+                    "Hook install rolled back: feature=" + result.featureId()
+                            + ", actual/expected=" + result.actualHookCount()
+                            + "/" + result.expectedHookCount()
+                            + ", error=" + result.error());
         }
+    }
+
+    private static String describe(Throwable error) {
+        String message = error.getMessage();
+        return error.getClass().getSimpleName()
+                + (message == null || message.isBlank() ? "" : ": " + message);
     }
 
     private static boolean resolverEnabled(SharedPreferences preferences) {
