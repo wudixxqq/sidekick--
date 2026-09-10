@@ -31,7 +31,7 @@ WorkTune 是一个 clean-room 编写的现代 LSPosed 模块工程，重点解�
 
 ## 构建
 
-要求：JDK 21、Android SDK 37。
+要求：JDK 21、Android SDK 36。
 
 ```bash
 ./gradlew :app:assembleDebug
