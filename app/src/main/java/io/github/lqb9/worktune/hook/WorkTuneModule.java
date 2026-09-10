@@ -1,0 +1,66 @@
+package io.github.lqb9.worktune.hook;
+
+import android.app.Application;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+
+import java.lang.reflect.Method;
+
+import io.github.libxposed.api.XposedInterface;
+import io.github.libxposed.api.XposedModule;
+import io.github.lqb9.worktune.FeaturePreferences;
+
+public final class WorkTuneModule extends XposedModule {
+    private static final String TAG = "WorkTune";
+
+    private volatile SharedPreferences featurePreferences;
+    private volatile String processName;
+
+    @Override
+    public void onModuleLoaded(ModuleLoadedParam param) {
+        processName = param.getProcessName();
+        try {
+            featurePreferences = getRemotePreferences(FeaturePreferences.GROUP);
+        } catch (RuntimeException error) {
+            featurePreferences = null;
+            log(Log.WARN, TAG, "Remote preferences unavailable; all modifying features stay off");
+        }
+        log(Log.INFO, TAG, "Module loaded in " + processName);
+    }
+
+    @Override
+    public void onPackageReady(PackageReadyParam param) {
+        if (!TargetPackages.PRIMARY.equals(param.getPackageName())) {
+            return;
+        }
+        if (!TargetPackages.PRIMARY.equals(processName)) {
+            log(Log.INFO, TAG, "Skipping resolver in secondary process " + processName);
+            return;
+        }
+
+        try {
+            Method attach = Application.class.getDeclaredMethod("attach", Context.class);
+            attach.setAccessible(true);
+            ClassLoader targetClassLoader = param.getClassLoader();
+            hook(attach)
+                    .setId("worktune.bootstrap")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> {
+                        Object result = chain.proceed();
+                        Object base = chain.getArg(0);
+                        if (base instanceof Context) {
+                            Context context = (Context) base;
+                            CompatibilityCoordinator.start(
+                                    this,
+                                    context,
+                                    targetClassLoader,
+                                    featurePreferences);
+                        }
+                        return result;
+                    });
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            log(Log.ERROR, TAG, "Unable to install the stable Application bootstrap", error);
+        }
+    }
+}

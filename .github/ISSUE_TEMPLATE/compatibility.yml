@@ -1,0 +1,49 @@
+name: Compatibility report
+description: Report a target-app compatibility result without uploading private data or APKs.
+title: "[Compatibility] "
+labels: [compatibility]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not upload APKs, account identifiers, messages, company data, full logs, or decompiled code.
+  - type: input
+    id: worktune-version
+    attributes:
+      label: WorkTune version
+      placeholder: 0.1.0-alpha.1
+    validations:
+      required: true
+  - type: input
+    id: target-version
+    attributes:
+      label: Target app version
+      placeholder: 5.0.11
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Android and Xposed environment
+      placeholder: Android 15, LSPosed version, API 102
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Resolver succeeded and feature works
+        - Resolver succeeded but feature does not work
+        - Resolver reported not found
+        - Resolver reported ambiguous
+        - Target app crashed
+    validations:
+      required: true
+  - type: textarea
+    id: redacted-log
+    attributes:
+      label: Minimal redacted log and reproduction
+      description: Remove account, message, location, company and device identifiers.
+    validations:
+      required: true

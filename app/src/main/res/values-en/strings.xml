@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WorkTune</string>
+    <string name="module_description">An LSPosed toolbox that resolves target hooks from semantic evidence</string>
+    <string name="status_waiting">Waiting for the LSPosed service…</string>
+    <string name="status_connected">Connected: %1$s · API %2$d</string>
+    <string name="status_unavailable">LSPosed is not connected; settings are unavailable</string>
+    <string name="resolver_title">Automatic compatibility scan</string>
+    <string name="resolver_summary">Re-resolves hooks from strings, signatures and call structure after an update. No version-to-name map.</string>
+    <string name="read_receipt_title">Hide read receipts (experimental)</string>
+    <string name="read_receipt_summary">Off by default. A hook is installed only when the dynamic match is unique and verified.</string>
+    <string name="restart_hint">Restart the target app after changing automatic compatibility scanning.</string>
+    <string name="privacy_note">No networking or telemetry. Resolution and caching remain on-device. WorkTune is unaffiliated with the target app vendor.</string>
+    <string name="version_format">Version %1$s</string>
+</resources>

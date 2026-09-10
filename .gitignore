@@ -1,0 +1,36 @@
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+
+# Signing material and credentials
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.properties.local
+.env
+.env.*
+
+# Binary inputs and reverse-engineering output must stay local
+*.apk
+*.apks
+*.aab
+*.dex
+*.odex
+*.vdex
+*.oat
+work/
+jadx-output/
+apktool-output/
+decompiled/
+captures/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp

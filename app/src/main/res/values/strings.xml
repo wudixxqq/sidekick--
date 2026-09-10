@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WorkTune</string>
+    <string name="module_description">基于语义特征自动适配目标应用版本的 LSPosed 工具箱</string>
+    <string name="status_waiting">正在等待 LSPosed 服务…</string>
+    <string name="status_connected">已连接：%1$s · API %2$d</string>
+    <string name="status_unavailable">未连接 LSPosed；设置暂不可用</string>
+    <string name="resolver_title">自动兼容扫描</string>
+    <string name="resolver_summary">升级后按字符串、签名和调用结构重新定位，不保存版本到类名的映射表。</string>
+    <string name="read_receipt_title">隐藏已读回执（实验）</string>
+    <string name="read_receipt_summary">默认关闭。只有动态定位结果唯一且校验通过时才安装 Hook。</string>
+    <string name="restart_hint">更改“自动兼容扫描”后，请结束并重新启动目标应用。</string>
+    <string name="privacy_note">无联网、无遥测；解析与缓存均在设备本地完成。WorkTune 与目标应用厂商无关联。</string>
+    <string name="version_format">版本 %1$s</string>
+</resources>
