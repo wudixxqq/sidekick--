@@ -92,11 +92,23 @@ public final class ResolvedMethod {
         return descriptor;
     }
 
+    public String className() {
+        return className;
+    }
+
+    public String methodName() {
+        return methodName;
+    }
+
     public String returnTypeName() {
         return returnTypeName;
     }
 
     public List<String> parameterTypeNames() {
         return parameterTypeNames;
+    }
+
+    public boolean isStatic() {
+        return isStatic;
     }
 }

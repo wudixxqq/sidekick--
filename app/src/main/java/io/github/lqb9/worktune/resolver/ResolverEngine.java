@@ -1,12 +1,8 @@
 package io.github.lqb9.worktune.resolver;
 
 import org.luckypray.dexkit.DexKitBridge;
-import org.luckypray.dexkit.result.MethodData;
-import org.luckypray.dexkit.result.MethodDataList;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,125 +24,133 @@ public final class ResolverEngine {
         this.classLoader = classLoader;
     }
 
-    public Map<String, ResolutionOutcome> resolveAll(List<FeatureSpec> specs) {
+    public Map<String, ResolutionOutcome> resolveAll(List<FeatureResolver> resolvers) {
         Map<String, ResolutionOutcome> outcomes = new LinkedHashMap<>();
-        List<FeatureSpec> cacheMisses = new ArrayList<>();
+        List<FeatureResolver> cacheMisses = new ArrayList<>();
 
-        for (FeatureSpec spec : specs) {
-            ResolutionOutcome cached = resolveCached(spec);
+        for (FeatureResolver resolver : resolvers) {
+            ResolutionOutcome cached = resolveCached(resolver);
             if (cached == null) {
-                cacheMisses.add(spec);
+                cacheMisses.add(resolver);
             } else {
-                outcomes.put(spec.id(), cached);
+                outcomes.put(resolver.id(), cached);
             }
         }
-
         if (cacheMisses.isEmpty()) {
             return outcomes;
         }
 
         try {
             loadLibrary();
-            Map<String, Map<String, ResolvedMethod>> candidates = new LinkedHashMap<>();
-            for (FeatureSpec spec : cacheMisses) {
-                candidates.put(spec.id(), new LinkedHashMap<>());
+        } catch (RuntimeException | LinkageError error) {
+            String detail = describe(error);
+            for (FeatureResolver resolver : cacheMisses) {
+                outcomes.put(
+                        resolver.id(),
+                        ResolutionOutcome.failed(
+                                resolver.id(), ResolutionStatus.ERROR, detail));
             }
+            return outcomes;
+        }
 
-            List<String> sourcePaths = identity.sourcePaths();
-            for (int sourceIndex = 0; sourceIndex < sourcePaths.size(); sourceIndex++) {
-                try (DexKitBridge bridge = DexKitBridge.create(sourcePaths.get(sourceIndex))) {
-                    collectCandidates(bridge, cacheMisses, candidates);
-                } catch (Exception | LinkageError error) {
-                    String detail = "source " + (sourceIndex + 1) + "/" + sourcePaths.size()
-                            + " scan failed: " + error.getClass().getSimpleName()
-                            + ": " + error.getMessage();
-                    for (FeatureSpec spec : cacheMisses) {
-                        outcomes.put(spec.id(), ResolutionOutcome.failed(
-                                spec.id(), ResolutionStatus.ERROR, detail));
+        Map<String, Map<String, ResolvedFeature>> candidates = new LinkedHashMap<>();
+        Map<String, List<String>> featureErrors = new LinkedHashMap<>();
+        for (FeatureResolver resolver : cacheMisses) {
+            candidates.put(resolver.id(), new LinkedHashMap<>());
+            featureErrors.put(resolver.id(), new ArrayList<>());
+        }
+
+        boolean sourceSetIncomplete = false;
+        List<String> sourcePaths = identity.sourcePaths();
+        for (int sourceIndex = 0; sourceIndex < sourcePaths.size(); sourceIndex++) {
+            try (DexKitBridge bridge = DexKitBridge.create(sourcePaths.get(sourceIndex))) {
+                DiscoveryContext context = new DiscoveryContext(bridge);
+                for (FeatureResolver resolver : cacheMisses) {
+                    try {
+                        for (ResolvedFeature candidate : resolver.discover(context)) {
+                            candidates.get(resolver.id()).put(
+                                    candidate.canonicalKey(), candidate);
+                        }
+                    } catch (RuntimeException | LinkageError error) {
+                        featureErrors.get(resolver.id()).add(
+                                "source " + (sourceIndex + 1) + "/" + sourcePaths.size()
+                                        + " discovery failed: " + describe(error));
                     }
-                    return outcomes;
                 }
-            }
-
-            for (FeatureSpec spec : cacheMisses) {
-                outcomes.put(spec.id(), resolveCandidates(
-                        spec,
-                        candidates.get(spec.id()).values()));
-            }
-        } catch (Exception | LinkageError error) {
-            String detail = error.getClass().getSimpleName() + ": " + error.getMessage();
-            for (FeatureSpec spec : cacheMisses) {
-                outcomes.put(spec.id(), ResolutionOutcome.failed(
-                        spec.id(), ResolutionStatus.ERROR, detail));
+            } catch (RuntimeException | LinkageError error) {
+                sourceSetIncomplete = true;
+                String detail = "source " + (sourceIndex + 1) + "/" + sourcePaths.size()
+                        + " could not be scanned: " + describe(error);
+                for (FeatureResolver resolver : cacheMisses) {
+                    featureErrors.get(resolver.id()).add(detail);
+                }
             }
         }
 
+        for (FeatureResolver resolver : cacheMisses) {
+            List<String> errors = featureErrors.get(resolver.id());
+            if (sourceSetIncomplete || !errors.isEmpty()) {
+                outcomes.put(
+                        resolver.id(),
+                        ResolutionOutcome.failed(
+                                resolver.id(),
+                                ResolutionStatus.ERROR,
+                                candidates.get(resolver.id()).size(),
+                                String.join("; ", errors)));
+                continue;
+            }
+            outcomes.put(
+                    resolver.id(),
+                    resolveCandidates(resolver, candidates.get(resolver.id())));
+        }
         return outcomes;
     }
 
-    private ResolutionOutcome resolveCached(FeatureSpec spec) {
-        ResolvedMethod cached = cache.load(spec.id());
+    private ResolutionOutcome resolveCached(FeatureResolver resolver) {
+        ResolvedFeature cached = cache.load(resolver.id());
         if (cached == null) {
             return null;
         }
-        try {
-            Method method = cached.load(classLoader);
-            if (!spec.accepts(method)) {
-                cache.remove(spec.id());
-                return null;
-            }
-            return ResolutionOutcome.resolved(
-                    spec.id(), ResolutionStatus.RESOLVED_FROM_CACHE, cached);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
-            cache.remove(spec.id());
+        if (!resolver.validate(cached, classLoader)) {
+            cache.remove(resolver.id());
             return null;
         }
-    }
-
-    private void collectCandidates(
-            DexKitBridge bridge,
-            List<FeatureSpec> specs,
-            Map<String, Map<String, ResolvedMethod>> candidates) {
-        for (FeatureSpec spec : specs) {
-            MethodDataList found = bridge.findMethod(spec.query());
-            Map<String, ResolvedMethod> featureCandidates = candidates.get(spec.id());
-            for (MethodData item : found) {
-                ResolvedMethod resolved = ResolvedMethod.from(item);
-                featureCandidates.put(resolved.descriptor(), resolved);
-            }
-        }
+        return ResolutionOutcome.resolved(
+                resolver.id(), ResolutionStatus.RESOLVED_FROM_CACHE, cached);
     }
 
     private ResolutionOutcome resolveCandidates(
-            FeatureSpec spec,
-            Collection<ResolvedMethod> candidates) {
-        try {
-            if (candidates.isEmpty()) {
-                return ResolutionOutcome.failed(
-                        spec.id(), ResolutionStatus.NOT_FOUND, "no candidate");
-            }
-            if (candidates.size() != 1) {
-                return ResolutionOutcome.failed(
-                        spec.id(), ResolutionStatus.AMBIGUOUS,
-                        candidates.size() + " candidates; feature disabled");
-            }
-
-            ResolvedMethod resolved = candidates.iterator().next();
-            Method reflected = resolved.load(classLoader);
-            if (!spec.accepts(reflected)) {
-                return ResolutionOutcome.failed(
-                        spec.id(), ResolutionStatus.ERROR,
-                        "reflection validation rejected the candidate");
-            }
-            cache.save(spec.id(), resolved);
-            return ResolutionOutcome.resolved(
-                    spec.id(), ResolutionStatus.RESOLVED_FROM_SCAN, resolved);
-        } catch (Exception | LinkageError error) {
+            FeatureResolver resolver,
+            Map<String, ResolvedFeature> candidates) {
+        if (candidates.isEmpty()) {
             return ResolutionOutcome.failed(
-                    spec.id(),
-                    ResolutionStatus.ERROR,
-                    error.getClass().getSimpleName() + ": " + error.getMessage());
+                    resolver.id(), ResolutionStatus.NOT_FOUND, 0, "no verified candidate");
         }
+        if (candidates.size() != 1) {
+            return ResolutionOutcome.failed(
+                    resolver.id(),
+                    ResolutionStatus.AMBIGUOUS,
+                    candidates.size(),
+                    candidates.size() + " verified candidates; feature disabled");
+        }
+
+        ResolvedFeature resolved = candidates.values().iterator().next();
+        if (!resolver.validate(resolved, classLoader)) {
+            return ResolutionOutcome.failed(
+                    resolver.id(),
+                    ResolutionStatus.ERROR,
+                    1,
+                    "reflection/class-hierarchy validation rejected the candidate");
+        }
+        cache.save(resolver.id(), resolved);
+        return ResolutionOutcome.resolved(
+                resolver.id(), ResolutionStatus.RESOLVED_FROM_SCAN, resolved);
+    }
+
+    private static String describe(Throwable error) {
+        String message = error.getMessage();
+        return error.getClass().getSimpleName()
+                + (message == null || message.isBlank() ? "" : ": " + message);
     }
 
     private static void loadLibrary() {

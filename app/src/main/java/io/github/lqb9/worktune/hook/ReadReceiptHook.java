@@ -2,41 +2,40 @@ package io.github.lqb9.worktune.hook;
 
 import android.content.SharedPreferences;
 
-import java.lang.reflect.Method;
+import java.util.LinkedHashMap;
 
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 import io.github.lqb9.worktune.FeaturePreferences;
+import io.github.lqb9.worktune.resolver.ResolvedFeature;
 
 final class ReadReceiptHook {
     private ReadReceiptHook() {
     }
 
-    static void install(
+    static HookInstallResult install(
             XposedModule module,
-            Method method,
+            ResolvedFeature feature,
+            ClassLoader classLoader,
             SharedPreferences preferences) {
-        module.hook(method)
-                .setId("worktune.read-receipt.guard")
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(chain -> {
-                    if (isEnabled(preferences)) {
-                        return Boolean.FALSE;
-                    }
-                    return chain.proceed();
-                });
-    }
-
-    private static boolean isEnabled(SharedPreferences preferences) {
-        if (preferences == null) {
-            return false;
-        }
-        try {
-            return preferences.getBoolean(
-                    FeaturePreferences.KEY_HIDE_READ_RECEIPT,
-                    false);
-        } catch (RuntimeException ignored) {
-            return false;
-        }
+        XposedInterface.Hooker booleanGuard = chain -> {
+            if (PreferenceChecks.enabled(
+                    preferences, FeaturePreferences.KEY_HIDE_READ_RECEIPT)) {
+                return Boolean.FALSE;
+            }
+            return chain.proceed();
+        };
+        XposedInterface.Hooker voidGuard = chain -> {
+            if (PreferenceChecks.enabled(
+                    preferences, FeaturePreferences.KEY_HIDE_READ_RECEIPT)) {
+                return null;
+            }
+            return chain.proceed();
+        };
+        LinkedHashMap<String, XposedInterface.Hooker> hookers = new LinkedHashMap<>();
+        hookers.put("primary", booleanGuard);
+        hookers.put("orchestrator", booleanGuard);
+        hookers.put("ack_dispatch", voidGuard);
+        return HookTransaction.install(module, feature, classLoader, hookers);
     }
 }
