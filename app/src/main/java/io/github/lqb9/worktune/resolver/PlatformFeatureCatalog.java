@@ -3,6 +3,7 @@ package io.github.lqb9.worktune.resolver;
 import android.location.Location;
 import android.location.LocationManager;
 import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
 
 import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
@@ -42,6 +43,8 @@ public final class PlatformFeatureCatalog {
     private static ResolutionOutcome wifiIdentity() {
         try {
             Map<String, ResolvedMethod> methods = new LinkedHashMap<>();
+            methods.put("getConnectionInfo", ResolvedMethod.from(
+                    WifiManager.class.getDeclaredMethod("getConnectionInfo")));
             for (String name : List.of("getSSID", "getBSSID", "getMacAddress")) {
                 Method method = WifiInfo.class.getDeclaredMethod(name);
                 methods.put(name, ResolvedMethod.from(method));
@@ -49,7 +52,7 @@ public final class PlatformFeatureCatalog {
             return resolved(
                     FeatureCatalog.WIFI_IDENTITY,
                     methods,
-                    "Android WifiInfo public getters; avoids private ROM fields");
+                    "Android WifiManager/WifiInfo public APIs; avoids private ROM fields");
         } catch (ReflectiveOperationException | RuntimeException error) {
             return error(FeatureCatalog.WIFI_IDENTITY, error);
         }

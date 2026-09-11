@@ -377,6 +377,7 @@ def platform_candidates(feature: str) -> list[dict[str, str]]:
         ]
     return [
         {
+            "connection_info": "Landroid/net/wifi/WifiManager;->getConnectionInfo()Landroid/net/wifi/WifiInfo;",
             "ssid": "Landroid/net/wifi/WifiInfo;->getSSID()Ljava/lang/String;",
             "bssid": "Landroid/net/wifi/WifiInfo;->getBSSID()Ljava/lang/String;",
             "mac": "Landroid/net/wifi/WifiInfo;->getMacAddress()Ljava/lang/String;",
