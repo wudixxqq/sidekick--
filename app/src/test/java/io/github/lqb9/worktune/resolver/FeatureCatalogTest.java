@@ -19,6 +19,7 @@ public final class FeatureCatalogTest {
             assertTrue(ids.add(resolver.id()));
         }
         assertEquals(4, ids.size());
+        assertEquals(ids, new HashSet<>(FeatureCatalog.featureIds()));
     }
 
     @Test

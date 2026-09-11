@@ -86,6 +86,7 @@ final class CompatibilityCoordinator {
                     context,
                     targetClassLoader,
                     featurePreferences,
+                    FeatureCatalog.PHOTO_REPLACEMENT,
                     outcomes.get(FeatureCatalog.PHOTO_REPLACEMENT),
                     hookResults);
             installOne(
@@ -93,6 +94,7 @@ final class CompatibilityCoordinator {
                     context,
                     targetClassLoader,
                     featurePreferences,
+                    FeatureCatalog.READ_RECEIPT_GUARD,
                     outcomes.get(FeatureCatalog.READ_RECEIPT_GUARD),
                     hookResults);
             installOne(
@@ -100,6 +102,7 @@ final class CompatibilityCoordinator {
                     context,
                     targetClassLoader,
                     featurePreferences,
+                    FeatureCatalog.ANTI_REVOKE,
                     outcomes.get(FeatureCatalog.ANTI_REVOKE),
                     hookResults);
             installOne(
@@ -107,6 +110,7 @@ final class CompatibilityCoordinator {
                     context,
                     targetClassLoader,
                     featurePreferences,
+                    FeatureCatalog.VOICE_FORWARD,
                     outcomes.get(FeatureCatalog.VOICE_FORWARD),
                     hookResults);
         } catch (Exception | LinkageError error) {
@@ -134,9 +138,24 @@ final class CompatibilityCoordinator {
             Context context,
             ClassLoader classLoader,
             SharedPreferences preferences,
+            String featureId,
             ResolutionOutcome outcome,
             List<HookInstallResult> results) {
-        if (outcome == null || !outcome.isResolved()) {
+        int expectedHookCount = expectedHookCount(featureId);
+        if (outcome == null) {
+            results.add(new HookInstallResult(
+                    featureId,
+                    expectedHookCount,
+                    List.of(),
+                    "resolution outcome missing"));
+            return;
+        }
+        if (!outcome.isResolved()) {
+            results.add(new HookInstallResult(
+                    featureId,
+                    expectedHookCount,
+                    List.of(),
+                    "resolution " + outcome.status() + ": " + outcome.detail()));
             return;
         }
         HookInstallResult result;
@@ -155,11 +174,11 @@ final class CompatibilityCoordinator {
                         module, outcome.feature(), classLoader, preferences);
             } else {
                 result = new HookInstallResult(
-                        outcome.featureId(), 0, List.of(), "unknown feature");
+                        outcome.featureId(), expectedHookCount, List.of(), "unknown feature");
             }
         } catch (Throwable error) {
             result = new HookInstallResult(
-                    outcome.featureId(), 0, List.of(), describe(error));
+                    outcome.featureId(), expectedHookCount, List.of(), describe(error));
         }
         results.add(result);
         if (result.successful()) {
@@ -179,6 +198,14 @@ final class CompatibilityCoordinator {
                             + "/" + result.expectedHookCount()
                             + ", error=" + result.error());
         }
+    }
+
+    private static int expectedHookCount(String featureId) {
+        if (FeatureCatalog.READ_RECEIPT_GUARD.equals(featureId)
+                || FeatureCatalog.ANTI_REVOKE.equals(featureId)) {
+            return 3;
+        }
+        return 1;
     }
 
     private static String describe(Throwable error) {

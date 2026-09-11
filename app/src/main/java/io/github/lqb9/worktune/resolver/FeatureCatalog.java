@@ -22,6 +22,14 @@ public final class FeatureCatalog {
         return FeatureResolvers.create();
     }
 
+    public static List<String> featureIds() {
+        return List.of(
+                PHOTO_REPLACEMENT,
+                READ_RECEIPT_GUARD,
+                ANTI_REVOKE,
+                VOICE_FORWARD);
+    }
+
     static Map<String, Collection<String>> semanticGroups() {
         Map<String, Collection<String>> groups = new LinkedHashMap<>();
         groups.put(SEED_PHOTO, List.of(

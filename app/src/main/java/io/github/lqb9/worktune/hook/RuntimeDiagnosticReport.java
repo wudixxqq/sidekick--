@@ -12,6 +12,7 @@ import java.util.Map;
 import io.github.lqb9.worktune.BuildConfig;
 import io.github.lqb9.worktune.LocalBridgeContract;
 import io.github.lqb9.worktune.resolver.ApkIdentity;
+import io.github.lqb9.worktune.resolver.FeatureCatalog;
 import io.github.lqb9.worktune.resolver.ResolutionOutcome;
 import io.github.lqb9.worktune.resolver.ResolvedMethod;
 
@@ -69,6 +70,7 @@ final class RuntimeDiagnosticReport {
 
         int expectedTotal = 0;
         int actualTotal = 0;
+        boolean everyInstallVerified = hooks.size() == FeatureCatalog.featureIds().size();
         JSONArray installations = new JSONArray();
         for (HookInstallResult hook : hooks) {
             JSONObject item = new JSONObject();
@@ -83,12 +85,25 @@ final class RuntimeDiagnosticReport {
             }
             expectedTotal += hook.expectedHookCount();
             actualTotal += hook.actualHookCount();
+            everyInstallVerified &= hook.successful();
             installations.put(item);
+        }
+        boolean everyFeatureResolved = outcomes.size() == FeatureCatalog.featureIds().size();
+        for (String featureId : FeatureCatalog.featureIds()) {
+            ResolutionOutcome outcome = outcomes.get(featureId);
+            everyFeatureResolved &= outcome != null && outcome.isResolved();
         }
         root.put("hookInstallations", installations);
         root.put("expectedHookCount", expectedTotal);
         root.put("actualHookCount", actualTotal);
-        root.put("allRequestedHooksInstalled", expectedTotal == actualTotal);
+        root.put("allFeaturesResolved", everyFeatureResolved);
+        root.put("allHookTransactionsVerified", everyInstallVerified);
+        root.put(
+                "allRequestedHooksInstalled",
+                fatalError == null
+                        && everyFeatureResolved
+                        && everyInstallVerified
+                        && expectedTotal == actualTotal);
         return root.toString(2);
     }
 
