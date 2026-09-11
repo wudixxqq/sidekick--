@@ -37,14 +37,15 @@ public final class LocalBridgeProvider extends ContentProvider {
             return updatePreferences(extras);
         }
         if (LocalBridgeContract.METHOD_COMMIT_PHOTO_IMPORT.equals(method)) {
+            Bundle result = new Bundle();
             try {
                 LocalDataStore.commitPhotoImport(context());
-                Bundle result = new Bundle();
                 result.putBoolean("saved", true);
-                return result;
             } catch (Exception error) {
-                throw new IllegalArgumentException("Invalid photo import", error);
+                result.putBoolean("saved", false);
+                result.putString("error", describe(error));
             }
+            return result;
         }
         throw new IllegalArgumentException("Unsupported bridge call");
     }
@@ -73,31 +74,43 @@ public final class LocalBridgeProvider extends ContentProvider {
     }
 
     private Bundle updatePreferences(Bundle extras) {
-        Bundle values = extras.getBundle(LocalBridgeContract.EXTRA_VALUES);
-        if (values == null || values.size() > 16) {
-            throw new IllegalArgumentException("Invalid preference update");
-        }
-        for (String key : values.keySet()) {
-            Object value = values.get(key);
-            if (FeaturePreferences.isBooleanKey(key) && value instanceof Boolean) {
-                continue;
-            }
-            if (FeaturePreferences.isStringKey(key)
-                    && value instanceof String
-                    && ((String) value).length() <= 200) {
-                continue;
-            }
-            throw new IllegalArgumentException("Invalid preference key or value");
-        }
-        boolean applied = RemotePreferenceUpdates.submit(
-                context(),
-                values,
-                extras.getBoolean(LocalBridgeContract.EXTRA_RECORD_LOCATION, false),
-                extras.getBoolean(LocalBridgeContract.EXTRA_RECORD_WIFI, false));
         Bundle result = new Bundle();
-        result.putBoolean("applied", applied);
-        result.putBoolean("queued", !applied);
+        try {
+            Bundle values = extras.getBundle(LocalBridgeContract.EXTRA_VALUES);
+            if (values == null || values.size() > 16) {
+                throw new IllegalArgumentException("Invalid preference update");
+            }
+            for (String key : values.keySet()) {
+                Object value = values.get(key);
+                if (FeaturePreferences.isBooleanKey(key) && value instanceof Boolean) {
+                    continue;
+                }
+                if (FeaturePreferences.isStringKey(key)
+                        && value instanceof String
+                        && ((String) value).length() <= 200) {
+                    continue;
+                }
+                throw new IllegalArgumentException("Invalid preference key or value: " + key);
+            }
+            boolean applied = RemotePreferenceUpdates.submit(
+                    context(),
+                    values,
+                    extras.getBoolean(LocalBridgeContract.EXTRA_RECORD_LOCATION, false),
+                    extras.getBoolean(LocalBridgeContract.EXTRA_RECORD_WIFI, false));
+            result.putBoolean("applied", applied);
+            result.putBoolean("queued", !applied);
+        } catch (RuntimeException error) {
+            result.putBoolean("applied", false);
+            result.putBoolean("queued", false);
+            result.putString("error", describe(error));
+        }
         return result;
+    }
+
+    private static String describe(Throwable error) {
+        String message = error.getMessage();
+        return error.getClass().getSimpleName()
+                + (message == null || message.isBlank() ? "" : ": " + message);
     }
 
     @Override

@@ -5,7 +5,11 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.util.Log;
 
+import io.github.lqb9.worktune.FeaturePreferences;
+import io.github.lqb9.worktune.LocationProfile;
 import io.github.lqb9.worktune.LocalBridgeContract;
+import io.github.lqb9.worktune.ProfileHistory;
+import io.github.lqb9.worktune.WifiProfile;
 
 final class RemoteSettingsBridge {
     private static final String TAG = "WorkTune";
@@ -19,6 +23,8 @@ final class RemoteSettingsBridge {
             Bundle values,
             boolean recordLocation,
             boolean recordWifi) {
+        Bundle acceptedValues = withSessionHistory(
+                preferences, values, recordLocation, recordWifi);
         try {
             Bundle extras = new Bundle();
             extras.putBundle(LocalBridgeContract.EXTRA_VALUES, values);
@@ -30,20 +36,129 @@ final class RemoteSettingsBridge {
                     null,
                     extras);
             if (result == null) {
-                return sessionFallback(preferences, values, "配置桥没有返回结果");
+                return sessionFallback(preferences, acceptedValues, "配置桥没有返回结果");
             }
             boolean applied = result.getBoolean("applied", false);
             boolean queued = result.getBoolean("queued", false);
             if (!applied && !queued) {
-                return sessionFallback(preferences, values, "LSPosed 未接受配置");
+                String detail = result.getString("error");
+                return sessionFallback(
+                        preferences,
+                        acceptedValues,
+                        detail == null || detail.isBlank() ? "LSPosed 未接受配置" : detail);
             }
             if (preferences instanceof LivePreferences) {
-                ((LivePreferences) preferences).applyAcceptedUpdate(values);
+                ((LivePreferences) preferences).applyAcceptedUpdate(acceptedValues);
             }
             return applied ? UpdateResult.applied() : UpdateResult.queued();
         } catch (RuntimeException error) {
             Log.w(TAG, "Quick-settings bridge failed", error);
-            return sessionFallback(preferences, values, describe(error));
+            return sessionFallback(preferences, acceptedValues, describe(error));
+        }
+    }
+
+    private static Bundle withSessionHistory(
+            SharedPreferences preferences,
+            Bundle values,
+            boolean recordLocation,
+            boolean recordWifi) {
+        Bundle result = new Bundle(values);
+        if (recordLocation) {
+            LocationProfile profile = locationProfile(preferences, values);
+            if (profile != null) {
+                result.putString(
+                        FeaturePreferences.KEY_LOCATION_HISTORY,
+                        ProfileHistory.withLocation(
+                                stringValue(
+                                        preferences,
+                                        values,
+                                        FeaturePreferences.KEY_LOCATION_HISTORY,
+                                        "[]"),
+                                profile));
+            }
+        }
+        if (recordWifi) {
+            WifiProfile profile = wifiProfile(preferences, values);
+            if (profile != null) {
+                result.putString(
+                        FeaturePreferences.KEY_WIFI_HISTORY,
+                        ProfileHistory.withWifi(
+                                stringValue(
+                                        preferences,
+                                        values,
+                                        FeaturePreferences.KEY_WIFI_HISTORY,
+                                        "[]"),
+                                profile));
+            }
+        }
+        return result;
+    }
+
+    private static LocationProfile locationProfile(
+            SharedPreferences preferences,
+            Bundle values) {
+        try {
+            String latitude = stringValue(
+                    preferences, values, FeaturePreferences.KEY_LATITUDE, "");
+            String longitude = stringValue(
+                    preferences, values, FeaturePreferences.KEY_LONGITUDE, "");
+            if (latitude.isBlank() || longitude.isBlank()) {
+                return null;
+            }
+            return LocationProfile.parse(
+                    latitude,
+                    longitude,
+                    stringValue(
+                            preferences,
+                            values,
+                            FeaturePreferences.KEY_PLACE_NAME,
+                            "自定义位置"),
+                    stringValue(
+                            preferences,
+                            values,
+                            FeaturePreferences.KEY_PLACE_ADDRESS,
+                            "自定义位置"));
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    private static WifiProfile wifiProfile(
+            SharedPreferences preferences,
+            Bundle values) {
+        try {
+            String ssid = stringValue(
+                    preferences, values, FeaturePreferences.KEY_WIFI_SSID, "");
+            String bssid = stringValue(
+                    preferences, values, FeaturePreferences.KEY_WIFI_BSSID, "");
+            String mac = stringValue(
+                    preferences, values, FeaturePreferences.KEY_WIFI_MAC, "");
+            if (ssid.isBlank() || bssid.isBlank() || mac.isBlank()) {
+                return null;
+            }
+            return new WifiProfile(ssid, bssid, mac);
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    private static String stringValue(
+            SharedPreferences preferences,
+            Bundle values,
+            String key,
+            String fallback) {
+        Object supplied = values.get(key);
+        if (supplied instanceof String) {
+            return (String) supplied;
+        }
+        if (preferences == null) {
+            return fallback;
+        }
+        try {
+            String stored = preferences.getString(key, fallback);
+            return stored == null ? fallback : stored;
+        } catch (RuntimeException error) {
+            return fallback;
         }
     }
 

@@ -1,6 +1,7 @@
 package io.github.lqb9.worktune.hook;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
@@ -189,14 +190,19 @@ final class QuickMenuHook {
                             preferences, FeaturePreferences.KEY_LOCATION_SPOOF));
             RemoteSettingsBridge.UpdateResult result = RemoteSettingsBridge.update(
                     activity, preferences, values, true, false);
-            Toast.makeText(
-                    activity,
-                    result.accepted()
-                            ? result.message("地图位置")
-                            : "选点有效，但" + result.message("地图位置"),
-                    result.persisted() ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+            String message = result.accepted()
+                    ? result.message("地图位置")
+                    : "选点有效，但" + result.message("地图位置");
+            if (result.persisted()) {
+                Toast.makeText(activity, message, Toast.LENGTH_SHORT).show();
+            } else {
+                showMessage(activity, "地图位置未持久化", message);
+            }
         } catch (RuntimeException error) {
-            Toast.makeText(activity, "未获取到有效选点结果", Toast.LENGTH_LONG).show();
+            showMessage(
+                    activity,
+                    "未获取到有效选点结果",
+                    describe(error));
         }
     }
 
@@ -229,8 +235,7 @@ final class QuickMenuHook {
                 output.write(buffer, 0, read);
             }
         } catch (Exception error) {
-            Toast.makeText(activity, "照片导入失败：" + error.getMessage(), Toast.LENGTH_LONG)
-                    .show();
+            showMessage(activity, "照片导入失败", describe(error));
             return;
         }
         try {
@@ -240,12 +245,31 @@ final class QuickMenuHook {
                     null,
                     Bundle.EMPTY);
             boolean saved = result != null && result.getBoolean("saved", false);
-            Toast.makeText(
-                    activity,
-                    saved ? "替换照片已保存" : "替换照片保存失败",
-                    saved ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+            if (saved) {
+                Toast.makeText(activity, "替换照片已保存", Toast.LENGTH_SHORT).show();
+            } else {
+                String detail = result == null ? "配置桥没有返回结果" : result.getString("error");
+                showMessage(
+                        activity,
+                        "替换照片保存失败",
+                        detail == null || detail.isBlank() ? "模块未接受所选图片" : detail);
+            }
         } catch (RuntimeException error) {
-            Toast.makeText(activity, "照片校验失败", Toast.LENGTH_LONG).show();
+            showMessage(activity, "照片校验失败", describe(error));
         }
+    }
+
+    private static void showMessage(Activity activity, String title, String message) {
+        new AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("知道了", null)
+                .show();
+    }
+
+    private static String describe(Throwable error) {
+        String message = error.getMessage();
+        return error.getClass().getSimpleName()
+                + (message == null || message.isBlank() ? "" : ": " + message);
     }
 }

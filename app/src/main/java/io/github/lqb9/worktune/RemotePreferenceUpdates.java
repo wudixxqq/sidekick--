@@ -66,25 +66,86 @@ final class RemotePreferenceUpdates {
                     editor.putString(key, (String) value);
                 }
             }
-            if (!editor.commit()) {
-                return false;
-            }
             if (Boolean.TRUE.equals(values.get(RECORD_LOCATION))) {
-                LocationProfile profile = LocationProfile.read(remote);
+                LocationProfile profile = locationProfile(remote, values);
                 if (profile != null) {
-                    ProfileHistory.addLocation(remote, profile);
+                    editor.putString(
+                            FeaturePreferences.KEY_LOCATION_HISTORY,
+                            ProfileHistory.withLocation(
+                                    remote.getString(
+                                            FeaturePreferences.KEY_LOCATION_HISTORY,
+                                            "[]"),
+                                    profile));
                 }
             }
             if (Boolean.TRUE.equals(values.get(RECORD_WIFI))) {
-                WifiProfile profile = WifiProfile.read(remote);
+                WifiProfile profile = wifiProfile(remote, values);
                 if (profile != null) {
-                    ProfileHistory.addWifi(remote, profile);
+                    editor.putString(
+                            FeaturePreferences.KEY_WIFI_HISTORY,
+                            ProfileHistory.withWifi(
+                                    remote.getString(FeaturePreferences.KEY_WIFI_HISTORY, "[]"),
+                                    profile));
                 }
             }
-            pending.edit().clear().commit();
+            if (!editor.commit()) {
+                return false;
+            }
+            if (!pending.edit().clear().commit()) {
+                return false;
+            }
             return true;
         } catch (RuntimeException error) {
             return false;
         }
+    }
+
+    private static LocationProfile locationProfile(
+            SharedPreferences remote,
+            Map<String, ?> pending) {
+        try {
+            String latitude = stringValue(
+                    remote, pending, FeaturePreferences.KEY_LATITUDE);
+            String longitude = stringValue(
+                    remote, pending, FeaturePreferences.KEY_LONGITUDE);
+            if (latitude.isBlank() || longitude.isBlank()) {
+                return null;
+            }
+            return LocationProfile.parse(
+                    latitude,
+                    longitude,
+                    stringValue(remote, pending, FeaturePreferences.KEY_PLACE_NAME),
+                    stringValue(remote, pending, FeaturePreferences.KEY_PLACE_ADDRESS));
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    private static WifiProfile wifiProfile(
+            SharedPreferences remote,
+            Map<String, ?> pending) {
+        try {
+            String ssid = stringValue(remote, pending, FeaturePreferences.KEY_WIFI_SSID);
+            String bssid = stringValue(remote, pending, FeaturePreferences.KEY_WIFI_BSSID);
+            String mac = stringValue(remote, pending, FeaturePreferences.KEY_WIFI_MAC);
+            if (ssid.isBlank() || bssid.isBlank() || mac.isBlank()) {
+                return null;
+            }
+            return new WifiProfile(ssid, bssid, mac);
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    private static String stringValue(
+            SharedPreferences remote,
+            Map<String, ?> pending,
+            String key) {
+        Object value = pending.get(key);
+        if (value instanceof String) {
+            return (String) value;
+        }
+        String stored = remote.getString(key, "");
+        return stored == null ? "" : stored;
     }
 }

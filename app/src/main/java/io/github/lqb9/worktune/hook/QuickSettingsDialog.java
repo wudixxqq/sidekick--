@@ -20,6 +20,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import io.github.lqb9.worktune.BuildConfig;
@@ -39,7 +40,6 @@ final class QuickSettingsDialog {
     private final SharedPreferences preferences;
     private final LinearLayout page;
 
-    private Switch quickMenu;
     private Switch location;
     private Switch wifi;
     private Switch watermark;
@@ -49,10 +49,7 @@ final class QuickSettingsDialog {
     private Switch tablet;
     private Switch voice;
     private Switch blur;
-    private EditText latitude;
-    private EditText longitude;
-    private EditText placeName;
-    private EditText placeAddress;
+    private LinearLayout locationDetails;
     private EditText ssid;
     private EditText bssid;
     private EditText mac;
@@ -98,23 +95,16 @@ final class QuickSettingsDialog {
     }
 
     private void buildContent() {
-        quickMenu = addSwitch("长按右上角按钮打开本菜单", enabled(
-                FeaturePreferences.KEY_QUICK_MENU, true));
-
         addSection("位置模拟");
         location = addSwitch("同时替换系统定位与腾讯定位结果", enabled(
                 FeaturePreferences.KEY_LOCATION_SPOOF, false));
-        latitude = addField("纬度（-90 到 90）", value(
-                FeaturePreferences.KEY_LATITUDE), true);
-        longitude = addField("经度（-180 到 180）", value(
-                FeaturePreferences.KEY_LONGITUDE), true);
-        placeName = addField("地点名称", value(
-                FeaturePreferences.KEY_PLACE_NAME), false);
-        placeAddress = addField("详细地址", value(
-                FeaturePreferences.KEY_PLACE_ADDRESS), false);
-        addButton("保存当前位置", ignored -> saveLocation(true));
-        addButton("企业微信原生地图选点", ignored -> openNativeMap());
-        addButton("位置历史（最多 7 条）", ignored -> chooseLocationHistory());
+        locationDetails = new LinearLayout(activity);
+        locationDetails.setOrientation(LinearLayout.VERTICAL);
+        addButton(locationDetails, "企业微信原生地图选点", ignored -> openNativeMap());
+        addButton(locationDetails, "历史位置", ignored -> chooseLocationHistory());
+        addButton(locationDetails, "修改经纬度", ignored -> editCoordinates());
+        locationDetails.setVisibility(location.isChecked() ? View.VISIBLE : View.GONE);
+        page.addView(locationDetails, matchWidth());
 
         addSection("Wi‑Fi 身份");
         wifi = addSwitch("替换 SSID、BSSID 与设备 MAC", enabled(
@@ -147,8 +137,11 @@ final class QuickSettingsDialog {
         addButton("打开 WorkTune 查看/导出诊断", ignored -> openModule());
         addButton("重新保存全部开关", ignored -> saveSwitches());
 
-        bindSwitch(quickMenu, FeaturePreferences.KEY_QUICK_MENU, "快捷菜单");
-        bindSwitch(location, FeaturePreferences.KEY_LOCATION_SPOOF, "位置模拟");
+        bindExpandableSwitch(
+                location,
+                FeaturePreferences.KEY_LOCATION_SPOOF,
+                "位置模拟",
+                locationDetails);
         bindSwitch(wifi, FeaturePreferences.KEY_WIFI_SPOOF, "Wi‑Fi 模拟");
         bindSwitch(watermark, FeaturePreferences.KEY_CHAT_WATERMARK, "聊天水印");
         bindSwitch(photo, FeaturePreferences.KEY_REPLACE_PHOTO, "照片替换");
@@ -169,7 +162,6 @@ final class QuickSettingsDialog {
 
     private void saveSwitches() {
         Bundle values = new Bundle();
-        values.putBoolean(FeaturePreferences.KEY_QUICK_MENU, quickMenu.isChecked());
         values.putBoolean(FeaturePreferences.KEY_LOCATION_SPOOF, location.isChecked());
         values.putBoolean(FeaturePreferences.KEY_WIFI_SPOOF, wifi.isChecked());
         values.putBoolean(FeaturePreferences.KEY_CHAT_WATERMARK, watermark.isChecked());
@@ -197,35 +189,38 @@ final class QuickSettingsDialog {
         });
     }
 
-    private LocationProfile saveLocation(boolean notify) {
-        try {
-            LocationProfile profile = LocationProfile.parse(
-                    latitude.getText().toString(),
-                    longitude.getText().toString(),
-                    placeName.getText().toString(),
-                    placeAddress.getText().toString());
+    private void bindExpandableSwitch(
+            Switch control,
+            String key,
+            String label,
+            View details) {
+        control.setOnCheckedChangeListener((button, checked) -> {
+            details.setVisibility(checked ? View.VISIBLE : View.GONE);
             Bundle values = new Bundle();
-            values.putString(FeaturePreferences.KEY_LATITUDE,
-                    Double.toString(profile.latitude()));
-            values.putString(FeaturePreferences.KEY_LONGITUDE,
-                    Double.toString(profile.longitude()));
-            values.putString(FeaturePreferences.KEY_PLACE_NAME, profile.name());
-            values.putString(FeaturePreferences.KEY_PLACE_ADDRESS, profile.address());
-            values.putBoolean(
-                    FeaturePreferences.KEY_LOCATION_SPOOF,
-                    location.isChecked());
+            values.putBoolean(key, checked);
             RemoteSettingsBridge.UpdateResult result = RemoteSettingsBridge.update(
-                    activity, preferences, values, true, false);
-            if (notify) {
-                notifySaved(result, "位置");
+                    activity, preferences, values, false, false);
+            if (!result.persisted()) {
+                notifySaved(result, label);
             }
-            return result.accepted() ? profile : null;
-        } catch (RuntimeException error) {
-            if (notify) {
-                Toast.makeText(activity, error.getMessage(), Toast.LENGTH_LONG).show();
-            }
-            return null;
+        });
+    }
+
+    private LocationProfile persistLocation(LocationProfile profile, boolean notify) {
+        Bundle values = new Bundle();
+        values.putString(FeaturePreferences.KEY_LATITUDE,
+                Double.toString(profile.latitude()));
+        values.putString(FeaturePreferences.KEY_LONGITUDE,
+                Double.toString(profile.longitude()));
+        values.putString(FeaturePreferences.KEY_PLACE_NAME, profile.name());
+        values.putString(FeaturePreferences.KEY_PLACE_ADDRESS, profile.address());
+        values.putBoolean(FeaturePreferences.KEY_LOCATION_SPOOF, location.isChecked());
+        RemoteSettingsBridge.UpdateResult result = RemoteSettingsBridge.update(
+                activity, preferences, values, true, false);
+        if (notify) {
+            notifySaved(result, "模拟目标位置");
         }
+        return result.accepted() ? profile : null;
     }
 
     private WifiProfile saveWifi(boolean notify) {
@@ -254,12 +249,6 @@ final class QuickSettingsDialog {
     }
 
     private void openNativeMap() {
-        if (saveLocation(false) == null
-                && (!latitude.getText().toString().isBlank()
-                || !longitude.getText().toString().isBlank())) {
-            Toast.makeText(activity, "请先修正经纬度，或清空后直接选点", Toast.LENGTH_LONG).show();
-            return;
-        }
         try {
             Intent intent = new Intent();
             intent.setClassName(activity.getPackageName(), MAP_ACTIVITY);
@@ -267,11 +256,62 @@ final class QuickSettingsDialog {
             intent.putExtra("key_title", "选择位置");
             activity.startActivityForResult(intent, REQUEST_NATIVE_LOCATION);
         } catch (RuntimeException error) {
-            Toast.makeText(
-                    activity,
-                    "当前版本无法打开原生地图，请手动填写经纬度",
-                    Toast.LENGTH_LONG).show();
+            showMessage(
+                    "无法打开企业微信原生地图",
+                    "当前版本无法打开原生地图，可改用“修改经纬度”。\n\n"
+                            + describe(error));
         }
+    }
+
+    private void editCoordinates() {
+        LinearLayout form = new LinearLayout(activity);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), 0, dp(20), 0);
+
+        TextView explanation = new TextView(activity);
+        explanation.setText("保存的是企业微信将读取到的模拟目标坐标；"
+                + "不会读取或保存手机当前真实位置。");
+        explanation.setTextColor(Color.DKGRAY);
+        explanation.setTextSize(13);
+        explanation.setPadding(0, 0, 0, dp(8));
+        form.addView(explanation, matchWidth());
+
+        LocationProfile current = LocationProfile.read(preferences);
+        EditText latitudeField = createField(
+                "纬度（-90 到 90）",
+                current == null ? value(FeaturePreferences.KEY_LATITUDE)
+                        : Double.toString(current.latitude()),
+                true);
+        EditText longitudeField = createField(
+                "经度（-180 到 180）",
+                current == null ? value(FeaturePreferences.KEY_LONGITUDE)
+                        : Double.toString(current.longitude()),
+                true);
+        form.addView(latitudeField, fieldParams());
+        form.addView(longitudeField, fieldParams());
+
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("修改经纬度")
+                .setView(form)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(button -> {
+                    try {
+                        LocationProfile profile = LocationProfile.parse(
+                                latitudeField.getText().toString(),
+                                longitudeField.getText().toString(),
+                                "手动坐标",
+                                "手动设置的模拟目标位置");
+                        if (persistLocation(profile, true) != null) {
+                            dialog.dismiss();
+                        }
+                    } catch (RuntimeException error) {
+                        latitudeField.setError(error.getMessage());
+                    }
+                }));
+        dialog.show();
     }
 
     private void captureWifi() {
@@ -285,7 +325,12 @@ final class QuickSettingsDialog {
     }
 
     private void chooseLocationHistory() {
-        List<LocationProfile> values = ProfileHistory.locations(preferences);
+        List<LocationProfile> values = new ArrayList<>(ProfileHistory.locations(preferences));
+        LocationProfile current = LocationProfile.read(preferences);
+        if (values.isEmpty() && current != null) {
+            // Repair visibility for profiles saved before history persistence was fixed.
+            values.add(current);
+        }
         if (values.isEmpty()) {
             Toast.makeText(activity, "暂无位置历史", Toast.LENGTH_SHORT).show();
             return;
@@ -296,7 +341,7 @@ final class QuickSettingsDialog {
         }
         new AlertDialog.Builder(activity)
                 .setTitle("选择历史位置")
-                .setItems(labels, (dialog, which) -> apply(values.get(which)))
+                .setItems(labels, (dialog, which) -> persistLocation(values.get(which), true))
                 .setNegativeButton("取消", null)
                 .show();
     }
@@ -313,16 +358,12 @@ final class QuickSettingsDialog {
         }
         new AlertDialog.Builder(activity)
                 .setTitle("选择历史 Wi‑Fi")
-                .setItems(labels, (dialog, which) -> apply(values.get(which)))
+                .setItems(labels, (dialog, which) -> {
+                    apply(values.get(which));
+                    saveWifi(true);
+                })
                 .setNegativeButton("取消", null)
                 .show();
-    }
-
-    private void apply(LocationProfile profile) {
-        latitude.setText(Double.toString(profile.latitude()));
-        longitude.setText(Double.toString(profile.longitude()));
-        placeName.setText(profile.name());
-        placeAddress.setText(profile.address());
     }
 
     private void apply(WifiProfile profile) {
@@ -354,10 +395,11 @@ final class QuickSettingsDialog {
     }
 
     private void notifySaved(RemoteSettingsBridge.UpdateResult result, String label) {
-        Toast.makeText(
-                activity,
-                result.message(label),
-                result.persisted() ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+        if (result.persisted()) {
+            Toast.makeText(activity, result.message(label), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        showMessage(label + "未持久化", result.message(label));
     }
 
     private void applyBlur(AlertDialog dialog) {
@@ -391,6 +433,30 @@ final class QuickSettingsDialog {
     }
 
     private EditText addField(String hint, String initial, boolean decimal) {
+        EditText field = createField(hint, initial, decimal);
+        LinearLayout.LayoutParams params = fieldParams();
+        page.addView(field, params);
+        return field;
+    }
+
+    private void addButton(String label, View.OnClickListener listener) {
+        addButton(page, label, listener);
+    }
+
+    private void addButton(
+            LinearLayout parent,
+            String label,
+            View.OnClickListener listener) {
+        Button button = new Button(activity);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setOnClickListener(listener);
+        LinearLayout.LayoutParams params = matchWidth();
+        params.topMargin = dp(5);
+        parent.addView(button, params);
+    }
+
+    private EditText createField(String hint, String initial, boolean decimal) {
         EditText field = new EditText(activity);
         field.setHint(hint);
         field.setText(initial);
@@ -401,20 +467,27 @@ final class QuickSettingsDialog {
                     | InputType.TYPE_NUMBER_FLAG_DECIMAL
                     | InputType.TYPE_NUMBER_FLAG_SIGNED);
         }
-        LinearLayout.LayoutParams params = matchWidth();
-        params.topMargin = dp(4);
-        page.addView(field, params);
         return field;
     }
 
-    private void addButton(String label, View.OnClickListener listener) {
-        Button button = new Button(activity);
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setOnClickListener(listener);
+    private LinearLayout.LayoutParams fieldParams() {
         LinearLayout.LayoutParams params = matchWidth();
-        params.topMargin = dp(5);
-        page.addView(button, params);
+        params.topMargin = dp(4);
+        return params;
+    }
+
+    private void showMessage(String title, String message) {
+        new AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("知道了", null)
+                .show();
+    }
+
+    private static String describe(Throwable error) {
+        String message = error.getMessage();
+        return error.getClass().getSimpleName()
+                + (message == null || message.isBlank() ? "" : ": " + message);
     }
 
     private boolean enabled(String key, boolean fallback) {
