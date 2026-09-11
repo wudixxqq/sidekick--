@@ -7,6 +7,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -29,7 +30,9 @@ public final class ResolvedFeature {
         JSONObject json = new JSONObject(value);
         JSONObject methodJson = json.getJSONObject("methods");
         Map<String, ResolvedMethod> methods = new LinkedHashMap<>();
-        for (String role : methodJson.keySet()) {
+        Iterator<String> roles = methodJson.keys();
+        while (roles.hasNext()) {
+            String role = roles.next();
             methods.put(role, ResolvedMethod.fromJson(methodJson.getJSONObject(role).toString()));
         }
         JSONArray evidenceJson = json.optJSONArray("evidence");

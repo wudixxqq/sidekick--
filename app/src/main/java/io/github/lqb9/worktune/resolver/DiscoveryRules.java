@@ -3,6 +3,7 @@ package io.github.lqb9.worktune.resolver;
 import org.luckypray.dexkit.result.ClassData;
 import org.luckypray.dexkit.result.FieldData;
 import org.luckypray.dexkit.result.MethodData;
+import org.luckypray.dexkit.result.UsingFieldData;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -144,7 +145,8 @@ final class DiscoveryRules {
     }
 
     static boolean usesField(MethodData method, String owner, String type) {
-        for (FieldData field : method.getUsingFields()) {
+        for (UsingFieldData fieldUse : method.getUsingFields()) {
+            FieldData field = fieldUse.getField();
             if (owner.equals(field.getClassName()) && type.equals(field.getTypeName())) {
                 return true;
             }
@@ -153,7 +155,8 @@ final class DiscoveryRules {
     }
 
     static boolean usesIntField(MethodData method) {
-        for (FieldData field : method.getUsingFields()) {
+        for (UsingFieldData fieldUse : method.getUsingFields()) {
+            FieldData field = fieldUse.getField();
             if ("int".equals(field.getTypeName())) {
                 return true;
             }
