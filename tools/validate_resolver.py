@@ -702,12 +702,24 @@ def anti_chains(
                         )
                         for child in instance.calls
                     )
-                    if pb_calls >= 2 and int_predicate:
+                    model_flag_getters = sorted(
+                        {
+                            normalize(call)
+                            for call in instance.calls
+                            if reference_shape(call, None, None, "I", ())
+                        }
+                    )
+                    if (
+                        pb_calls >= 2
+                        and int_predicate
+                        and len(model_flag_getters) == 1
+                    ):
                         results.append(
                             {
                                 "message_predicate": message_predicate.descriptor,
                                 "protobuf_predicate": protobuf.descriptor,
                                 "instance_predicate": instance.descriptor,
+                                "model_flag_getter": model_flag_getters[0],
                             }
                         )
     binders = message_binders(methods)

@@ -533,6 +533,8 @@ final class FeatureResolvers {
                             "protobuf_predicate", ResolvedMethod.from(chain.protobufPredicate));
                     methods.put(
                             "instance_predicate", ResolvedMethod.from(chain.instancePredicate));
+                    methods.put(
+                            "model_flag_getter", ResolvedMethod.from(chain.modelFlagGetter));
                     methods.put("badge_binder", ResolvedMethod.from(binder.binder));
                     results.add(feature(
                             id(),
@@ -542,6 +544,7 @@ final class FeatureResolvers {
                                     "field=protobuf Message int flag",
                                     "class structure=1..5 fields, 8..40 methods, superclass + interface",
                                     "instance predicate=()boolean, invokes protobuf/int predicates",
+                                    "model revoke-flag getter derived from the instance call chain",
                                     "visible badge binder derived from stable view getter + model calls")));
                 }
             }
@@ -556,12 +559,14 @@ final class FeatureResolvers {
                         "message_predicate",
                         "protobuf_predicate",
                         "instance_predicate",
+                        "model_flag_getter",
                         "badge_binder")) {
                     return false;
                 }
                 Method message = feature.method("message_predicate").load(classLoader);
                 Method protobuf = feature.method("protobuf_predicate").load(classLoader);
                 Method instance = feature.method("instance_predicate").load(classLoader);
+                Method modelFlag = feature.method("model_flag_getter").load(classLoader);
                 Method binder = feature.method("badge_binder").load(classLoader);
                 Class<?> owner = message.getDeclaringClass();
                 Class<?> view = Class.forName(
@@ -574,7 +579,8 @@ final class FeatureResolvers {
                         if ("getMessageItem".equals(method.getName())
                                 && method.getParameterCount() == 0
                                 && method.getReturnType().equals(
-                                        binder.getParameterTypes()[1])) {
+                                        binder.getParameterTypes()[1])
+                                && owner.isAssignableFrom(method.getReturnType())) {
                             binderModelMatches = true;
                             break;
                         }
@@ -587,6 +593,8 @@ final class FeatureResolvers {
                         && DiscoveryRules.reflectionShape(
                                 protobuf, "boolean", true, DiscoveryRules.PB_MESSAGE)
                         && DiscoveryRules.reflectionShape(instance, "boolean", false)
+                        && DiscoveryRules.reflectionShape(modelFlag, "int", false)
+                        && modelFlag.getDeclaringClass().isAssignableFrom(owner)
                         && owner.getSuperclass() != null
                         && owner.getInterfaces().length >= 1
                         && owner.getDeclaredFields().length >= 1
@@ -892,7 +900,19 @@ final class FeatureResolvers {
                 }
                 for (MethodData instance : context.filterUsingNumbers(
                         structuralInstances, List.of(1))) {
-                    chains.add(new AntiChain(messagePredicate, protobuf, instance));
+                    Map<String, MethodData> modelFlagGetters = new LinkedHashMap<>();
+                    for (MethodData invoked : instance.getInvokes()) {
+                        if (DiscoveryRules.shape(invoked, "int", false)) {
+                            modelFlagGetters.put(invoked.getDescriptor(), invoked);
+                        }
+                    }
+                    if (modelFlagGetters.size() == 1) {
+                        chains.add(new AntiChain(
+                                messagePredicate,
+                                protobuf,
+                                instance,
+                                modelFlagGetters.values().iterator().next()));
+                    }
                 }
             }
         }
@@ -992,14 +1012,17 @@ final class FeatureResolvers {
         final MethodData messagePredicate;
         final MethodData protobufPredicate;
         final MethodData instancePredicate;
+        final MethodData modelFlagGetter;
 
         AntiChain(
                 MethodData messagePredicate,
                 MethodData protobufPredicate,
-                MethodData instancePredicate) {
+                MethodData instancePredicate,
+                MethodData modelFlagGetter) {
             this.messagePredicate = messagePredicate;
             this.protobufPredicate = protobufPredicate;
             this.instancePredicate = instancePredicate;
+            this.modelFlagGetter = modelFlagGetter;
         }
     }
 }

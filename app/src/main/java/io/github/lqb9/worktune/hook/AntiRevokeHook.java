@@ -13,6 +13,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.LinkedHashMap;
+import java.util.List;
 
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
@@ -32,39 +33,52 @@ final class AntiRevokeHook {
             ResolvedFeature feature,
             ClassLoader classLoader,
             SharedPreferences preferences) {
-        XposedInterface.Hooker predicate = chain -> {
-            if (PreferenceChecks.enabled(preferences, FeaturePreferences.KEY_ANTI_REVOKE)) {
-                return Boolean.FALSE;
-            }
-            return chain.proceed();
-        };
-        LinkedHashMap<String, XposedInterface.Hooker> hookers = new LinkedHashMap<>();
-        hookers.put("message_predicate", predicate);
-        hookers.put("protobuf_predicate", predicate);
-        hookers.put("instance_predicate", predicate);
-        hookers.put("badge_binder", chain -> {
-            Object result = chain.proceed();
-            Object receiver = chain.getThisObject();
-            Object message = chain.getArgs().size() > 1 ? chain.getArg(1) : null;
-            if (receiver instanceof ViewGroup) {
-                ViewGroup item = (ViewGroup) receiver;
-                item.post(() -> updateBadge(item, message, preferences));
-            }
-            return result;
-        });
-        return HookTransaction.install(module, feature, classLoader, hookers);
+        try {
+            Method modelFlagGetter = feature.method("model_flag_getter").load(classLoader);
+            modelFlagGetter.setAccessible(true);
+            XposedInterface.Hooker predicate = chain -> {
+                if (PreferenceChecks.enabled(
+                        preferences, FeaturePreferences.KEY_ANTI_REVOKE)) {
+                    return Boolean.FALSE;
+                }
+                return chain.proceed();
+            };
+            LinkedHashMap<String, XposedInterface.Hooker> hookers = new LinkedHashMap<>();
+            hookers.put("message_predicate", predicate);
+            hookers.put("protobuf_predicate", predicate);
+            hookers.put("instance_predicate", predicate);
+            hookers.put("badge_binder", chain -> {
+                Object result = chain.proceed();
+                Object receiver = chain.getThisObject();
+                Object message = chain.getArgs().size() > 1 ? chain.getArg(1) : null;
+                if (receiver instanceof ViewGroup) {
+                    ViewGroup item = (ViewGroup) receiver;
+                    item.post(() -> updateBadge(
+                            item, message, modelFlagGetter, preferences));
+                }
+                return result;
+            });
+            return HookTransaction.install(module, feature, classLoader, hookers);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            return new HookInstallResult(
+                    feature.featureId(),
+                    4,
+                    List.of(),
+                    error.getClass().getSimpleName() + ": " + error.getMessage());
+        }
     }
 
     private static void updateBadge(
             ViewGroup item,
             Object message,
+            Method modelFlagGetter,
             SharedPreferences preferences) {
         View existing = item.findViewWithTag(BADGE_TAG);
         if (existing != null) {
             item.removeView(existing);
         }
         if (!PreferenceChecks.enabled(preferences, FeaturePreferences.KEY_ANTI_REVOKE)
-                || !isRevoked(message)) {
+                || !isRevoked(message, modelFlagGetter)) {
             return;
         }
 
@@ -96,7 +110,7 @@ final class AntiRevokeHook {
         }
     }
 
-    private static boolean isRevoked(Object message) {
+    private static boolean isRevoked(Object message, Method modelFlagGetter) {
         if (message == null) {
             return false;
         }
@@ -104,13 +118,22 @@ final class AntiRevokeHook {
         if (protobuf == null) {
             protobuf = findProtobufField(message);
         }
-        if (protobuf == null) {
-            return false;
+        if (protobuf != null) {
+            try {
+                Field flag = protobuf.getClass().getField("flag");
+                Object value = flag.get(protobuf);
+                if (value instanceof Number
+                        && ((((Number) value).intValue() & 32) != 0)) {
+                    return true;
+                }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Fall back to the semantically discovered model getter.
+            }
         }
         try {
-            Field flag = protobuf.getClass().getField("flag");
-            Object value = flag.get(protobuf);
-            return value instanceof Number && ((((Number) value).intValue() & 32) != 0);
+            Object value = modelFlagGetter.invoke(message);
+            return value instanceof Number
+                    && ((((Number) value).intValue() & 32) != 0);
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             return false;
         }
