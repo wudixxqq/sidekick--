@@ -26,6 +26,22 @@ final class DiscoveryRules {
     static final String MESSAGE_OBSERVER =
             "com.tencent.wework.foundation.observer.IMessageObserver";
     static final String NAME_CARD_API = "com.tencent.wework.namecard.api.INameCard";
+    static final String ENTERPRISE_API =
+            "com.tencent.wework.enterprisemgr.EnterpriseMgrApiImpl";
+    static final String FOUNDATION_APPLICATION =
+            "com.tencent.wework.foundation.logic.Application";
+    static final String WEWORK_SERVICE =
+            "com.tencent.wework.foundation.impl.WeworkServiceImpl";
+    static final String TOP_BAR_VIEW =
+            "com.tencent.wework.common.views.TopBarView";
+    static final String MAIN_ACTIVITY =
+            "com.tencent.wework.launch.WwMainActivity";
+    static final String TENCENT_LOCATION_MANAGER =
+            "com.tencent.map.geolocation.sapp.TencentLocationManager";
+    static final String TENCENT_LOCATION =
+            "com.tencent.map.geolocation.sapp.TencentLocation";
+    static final String TENCENT_LOCATION_LISTENER =
+            "com.tencent.map.geolocation.sapp.TencentLocationListener";
 
     private DiscoveryRules() {
     }

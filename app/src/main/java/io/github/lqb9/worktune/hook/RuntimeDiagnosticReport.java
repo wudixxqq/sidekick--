@@ -27,7 +27,7 @@ final class RuntimeDiagnosticReport {
             List<HookInstallResult> hooks,
             String fatalError) throws Exception {
         JSONObject root = new JSONObject();
-        root.put("schema", 1);
+        root.put("schema", 2);
         root.put("generatedAtEpochMs", System.currentTimeMillis());
         root.put("moduleVersion", BuildConfig.VERSION_NAME);
         root.put("targetPackage", identity.packageName());

@@ -27,17 +27,36 @@ public final class LocalBridgeProvider extends ContentProvider {
     @Override
     public Bundle call(String method, String arg, Bundle extras) {
         enforceCaller();
-        if (!LocalBridgeContract.METHOD_RECORD_DIAGNOSTIC.equals(method)
-                || extras == null) {
-            throw new IllegalArgumentException("Unsupported bridge call");
+        if (extras == null) {
+            throw new IllegalArgumentException("Missing bridge extras");
         }
+        if (LocalBridgeContract.METHOD_RECORD_DIAGNOSTIC.equals(method)) {
+            return recordDiagnostic(extras);
+        }
+        if (LocalBridgeContract.METHOD_UPDATE_PREFERENCES.equals(method)) {
+            return updatePreferences(extras);
+        }
+        if (LocalBridgeContract.METHOD_COMMIT_PHOTO_IMPORT.equals(method)) {
+            try {
+                LocalDataStore.commitPhotoImport(context());
+                Bundle result = new Bundle();
+                result.putBoolean("saved", true);
+                return result;
+            } catch (Exception error) {
+                throw new IllegalArgumentException("Invalid photo import", error);
+            }
+        }
+        throw new IllegalArgumentException("Unsupported bridge call");
+    }
+
+    private Bundle recordDiagnostic(Bundle extras) {
         String report = extras.getString(LocalBridgeContract.EXTRA_REPORT);
         if (report == null || report.length() > MAX_REPORT_CHARS) {
             throw new IllegalArgumentException("Invalid diagnostic report size");
         }
         try {
             JSONObject json = new JSONObject(report);
-            if (json.optInt("schema") != 1
+            if (json.optInt("schema") != 2
                     || !TARGET_PACKAGE.equals(json.optString("targetPackage"))) {
                 throw new IllegalArgumentException("Invalid diagnostic report envelope");
             }
@@ -52,18 +71,56 @@ public final class LocalBridgeProvider extends ContentProvider {
         return result;
     }
 
+    private Bundle updatePreferences(Bundle extras) {
+        Bundle values = extras.getBundle(LocalBridgeContract.EXTRA_VALUES);
+        if (values == null || values.size() > 16) {
+            throw new IllegalArgumentException("Invalid preference update");
+        }
+        for (String key : values.keySet()) {
+            Object value = values.get(key);
+            if (FeaturePreferences.isBooleanKey(key) && value instanceof Boolean) {
+                continue;
+            }
+            if (FeaturePreferences.isStringKey(key)
+                    && value instanceof String
+                    && ((String) value).length() <= 200) {
+                continue;
+            }
+            throw new IllegalArgumentException("Invalid preference key or value");
+        }
+        boolean applied = RemotePreferenceUpdates.submit(
+                context(),
+                values,
+                extras.getBoolean(LocalBridgeContract.EXTRA_RECORD_LOCATION, false),
+                extras.getBoolean(LocalBridgeContract.EXTRA_RECORD_WIFI, false));
+        Bundle result = new Bundle();
+        result.putBoolean("applied", applied);
+        result.putBoolean("queued", !applied);
+        return result;
+    }
+
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         enforceCaller();
-        if (!"r".equals(mode) || uri.getPathSegments().size() != 1
-                || !"photo".equals(uri.getPathSegments().get(0))) {
+        if (uri.getPathSegments().size() != 1) {
             throw new FileNotFoundException("Unsupported bridge path");
         }
-        File file = LocalDataStore.photoFile(context());
-        if (!file.isFile()) {
-            throw new FileNotFoundException("No replacement image configured");
+        String path = uri.getPathSegments().get(0);
+        if ("photo".equals(path) && "r".equals(mode)) {
+            File file = LocalDataStore.photoFile(context());
+            if (!file.isFile()) {
+                throw new FileNotFoundException("No replacement image configured");
+            }
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
         }
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+        if ("photo-import".equals(path) && mode.startsWith("w")) {
+            return ParcelFileDescriptor.open(
+                    LocalDataStore.photoImportFile(context()),
+                    ParcelFileDescriptor.MODE_CREATE
+                            | ParcelFileDescriptor.MODE_TRUNCATE
+                            | ParcelFileDescriptor.MODE_WRITE_ONLY);
+        }
+        throw new FileNotFoundException("Unsupported bridge path or mode");
     }
 
     @Override

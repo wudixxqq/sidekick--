@@ -4,8 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 public final class ResolutionCache {
-    private static final String FILE_NAME = "worktune.resolver.cache.v2";
-    private static final String SCHEMA = "2";
+    private static final String FILE_NAME = "worktune.resolver.cache.v3";
+    private static final String SCHEMA = "3";
 
     private final SharedPreferences preferences;
     private final String namespace;

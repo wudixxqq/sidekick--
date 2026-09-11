@@ -29,6 +29,10 @@ public final class WorkTuneApp extends Application
         LISTENERS.remove(listener);
     }
 
+    static XposedService currentService() {
+        return service;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -38,6 +42,7 @@ public final class WorkTuneApp extends Application
     @Override
     public void onServiceBind(XposedService boundService) {
         service = boundService;
+        RemotePreferenceUpdates.flush(this, boundService);
         dispatch(boundService);
     }
 

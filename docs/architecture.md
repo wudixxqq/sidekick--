@@ -20,7 +20,7 @@ WorkTune 把发现引擎与 Hook 行为完全分开。解析包不导入 libxpos
 
 `versionCode` 只出现在缓存键和诊断字段中，没有兼容放行分支。
 
-## 一次批量搜索，四条独立链
+## 平台合同与八条目标解析链
 
 每个 APK 来源只创建一个 `DexKitBridge`。引擎先用 `batchFindMethodUsingStrings` 同时查找：
 
@@ -28,7 +28,20 @@ WorkTune 把发现引擎与 Hook 行为完全分开。解析包不导入 libxpos
 - 回执主入口语义；
 - 回执编排语义。
 
-如果某设备上的批量 API 自身失败，单组精确字符串查询只作为等价降级路径；后续结构验证不放宽。功能解析器分别运行并分别记录异常。
+如果某设备上的批量 API 自身失败，单组精确字符串查询只作为等价降级路径；后续结构验证不放宽。系统定位和 Wi‑Fi 使用 Android 公开 API 合同，其余八项功能均有独立目标解析器并分别记录异常。
+
+### 系统定位与腾讯定位
+
+系统定位只验证并 Hook `LocationManager.getLastKnownLocation`、`Location.getLatitude` 与 `Location.getLongitude` 三个公开平台方法。坐标必须为有限数且处于合法范围，否则即使开关打开也保持原结果。
+
+腾讯定位解析器验证 SDK 管理器中的四个请求重载、`removeUpdates` 和最后位置结果。它以 Java 动态代理包装监听器和位置接口，保持注册/移除时的对象对应关系；POI 支持时一并替换名称与地址。生产源码不保存定位实现类名。
+
+### 快捷菜单、Wi‑Fi、水印与平板模式
+
+- 快捷菜单验证 TopBar 的全部七个 `setButton` 重载、布局完成回调和主界面结果回调；右按钮查询方法由 setter 调用图中的 `(int) -> TextView` 唯一关系得出。逻辑按钮号 8 是稳定 UI 协议常量，不是混淆名称。
+- Wi‑Fi Hook 只修改 `WifiInfo` 的 SSID/BSSID/MAC 公开 getter，不构造对象或写 `mWifiSsid` 等私有 ROM 字段；读取真实 Wi‑Fi 时使用线程内旁路。
+- 水印验证企业管理 API 的无参 boolean 边界。
+- 平板模式要求 Application 静态判定和服务实例判定同时存在，作为两次 Hook 的单项事务。
 
 ### 照片
 
@@ -36,7 +49,7 @@ WorkTune 把发现引擎与 Hook 行为完全分开。解析包不导入 libxpos
 
 ### 回执
 
-两个 `boolean(Message)` 方法必须属于同一大型 Handler.Callback 类；编排方法调用主入口，主入口调用稳定的 `ConversationService.SendAck(Message)`。三个角色作为一个安装事务。
+两个 `boolean(Message)` 方法必须属于同一大型 Handler.Callback 类；编排方法调用主入口，主入口调用稳定的 `ConversationService.SendAck(Message)`。解析器还从稳定企业能力 API 的调用关系寻找其运行时模型判定，并验证自动位置 ACK 与前台位置 ACK。七个 Hook 作为一个安装事务。
 
 ### 防撤回
 
@@ -46,7 +59,7 @@ WorkTune 把发现引擎与 Hook 行为完全分开。解析包不导入 libxpos
 2. 同类中读取 protobuf Message int 字段并调用 int 判定的 protobuf 判定；
 3. 同类中调用至少两个 protobuf 判定和一个 int 判定的实例方法。
 
-声明类还必须满足小型类的字段/方法范围、父类和接口结构。三个目标必须完整唯一。
+声明类还必须满足小型类的字段/方法范围、父类和接口结构。模型侧撤回标志 getter 从实例判定的调用链唯一推导，仅用于徽标复核、不额外 Hook；可见“已撤回”徽标入口则从 `getMessageItem()` 返回模型和视图绑定方法对模型的调用数量推导。四个 Hook 必须完整唯一。
 
 ### 语音转发
 
@@ -61,7 +74,7 @@ WorkTune 把发现引擎与 Hook 行为完全分开。解析包不导入 libxpos
 
 ## 唯一性、反射和 Hook 回执
 
-同一功能跨 base/split 汇总后的完整角色集合必须只有一个。任一 APK 来源无法扫描时，不利用不完整搜索空间判定唯一。随后再次检查：
+同一功能跨 base/split 汇总后的完整角色集合必须只有一个。任一 APK 来源无法扫描时，不利用不完整搜索空间判定唯一。10 项功能当前请求 37 个 HookHandle；随后再次检查：
 
 - 方法是否真实存在；
 - 返回值、参数和 static 标志；
@@ -73,11 +86,13 @@ Hook 层逐功能创建事务。每次 `intercept` 返回的 HookHandle 必须�
 
 ## 本地数据桥
 
-注入进程不能写模块私有文件，因此模块提供一个最小的导出 ContentProvider：
+注入进程不能写模块私有文件，Modern API 的远程偏好在宿主内也是只读的，因此模块提供一个最小的导出 ContentProvider：
 
 - Binder 调用 UID 必须属于模块自身或唯一作用域包；
 - `call` 只接收大小受限、结构校验过的诊断 JSON；
-- `openFile` 只读暴露用户选择并复制到模块私有目录的单个图片；
+- 设置写入只接受白名单 boolean/string 键，由模块进程转交 LSPosed 设置服务；服务未连接时先进入模块私有队列，连接后再提交；
+- `openFile` 对正式照片只提供只读访问；
+- 企业微信内选图写入独立暂存文件，只有大小与 Bitmap 边界校验通过后才原子提交；
 - 不提供 query/insert/update/delete；
 - 无网络权限、无上传代码。
 

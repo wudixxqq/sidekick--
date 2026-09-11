@@ -15,6 +15,7 @@ import io.github.libxposed.api.XposedModule;
 import io.github.lqb9.worktune.FeaturePreferences;
 import io.github.lqb9.worktune.resolver.ApkIdentity;
 import io.github.lqb9.worktune.resolver.FeatureCatalog;
+import io.github.lqb9.worktune.resolver.PlatformFeatureCatalog;
 import io.github.lqb9.worktune.resolver.ResolutionCache;
 import io.github.lqb9.worktune.resolver.ResolutionOutcome;
 import io.github.lqb9.worktune.resolver.ResolverEngine;
@@ -70,7 +71,8 @@ final class CompatibilityCoordinator {
                     identity,
                     new ResolutionCache(context, identity),
                     targetClassLoader);
-            outcomes = engine.resolveAll(FeatureCatalog.resolvers());
+            outcomes.putAll(PlatformFeatureCatalog.resolve());
+            outcomes.putAll(engine.resolveAll(FeatureCatalog.resolvers()));
 
             for (ResolutionOutcome outcome : outcomes.values()) {
                 module.log(
@@ -81,38 +83,16 @@ final class CompatibilityCoordinator {
                                 + outcome.candidateCount() + " (" + outcome.detail() + ")");
             }
 
-            installOne(
-                    module,
-                    context,
-                    targetClassLoader,
-                    featurePreferences,
-                    FeatureCatalog.PHOTO_REPLACEMENT,
-                    outcomes.get(FeatureCatalog.PHOTO_REPLACEMENT),
-                    hookResults);
-            installOne(
-                    module,
-                    context,
-                    targetClassLoader,
-                    featurePreferences,
-                    FeatureCatalog.READ_RECEIPT_GUARD,
-                    outcomes.get(FeatureCatalog.READ_RECEIPT_GUARD),
-                    hookResults);
-            installOne(
-                    module,
-                    context,
-                    targetClassLoader,
-                    featurePreferences,
-                    FeatureCatalog.ANTI_REVOKE,
-                    outcomes.get(FeatureCatalog.ANTI_REVOKE),
-                    hookResults);
-            installOne(
-                    module,
-                    context,
-                    targetClassLoader,
-                    featurePreferences,
-                    FeatureCatalog.VOICE_FORWARD,
-                    outcomes.get(FeatureCatalog.VOICE_FORWARD),
-                    hookResults);
+            for (String featureId : FeatureCatalog.featureIds()) {
+                installOne(
+                        module,
+                        context,
+                        targetClassLoader,
+                        featurePreferences,
+                        featureId,
+                        outcomes.get(featureId),
+                        hookResults);
+            }
         } catch (Exception | LinkageError error) {
             fatalError = describe(error);
             module.log(Log.ERROR, TAG, "Compatibility startup failed safely", error);
@@ -160,7 +140,22 @@ final class CompatibilityCoordinator {
         }
         HookInstallResult result;
         try {
-            if (FeatureCatalog.PHOTO_REPLACEMENT.equals(outcome.featureId())) {
+            if (FeatureCatalog.SYSTEM_LOCATION.equals(outcome.featureId())) {
+                result = SystemLocationHook.install(
+                        module, outcome.feature(), classLoader, preferences);
+            } else if (FeatureCatalog.TENCENT_LOCATION.equals(outcome.featureId())) {
+                result = TencentLocationHook.install(
+                        module, outcome.feature(), classLoader, preferences);
+            } else if (FeatureCatalog.WIFI_IDENTITY.equals(outcome.featureId())) {
+                result = WifiIdentityHook.install(
+                        module, outcome.feature(), classLoader, preferences);
+            } else if (FeatureCatalog.QUICK_MENU.equals(outcome.featureId())) {
+                result = QuickMenuHook.install(
+                        module, outcome.feature(), classLoader, preferences);
+            } else if (FeatureCatalog.CHAT_WATERMARK.equals(outcome.featureId())) {
+                result = ChatWatermarkHook.install(
+                        module, outcome.feature(), classLoader, preferences);
+            } else if (FeatureCatalog.PHOTO_REPLACEMENT.equals(outcome.featureId())) {
                 result = PhotoReplacementHook.install(
                         module, outcome.feature(), classLoader, context, preferences);
             } else if (FeatureCatalog.READ_RECEIPT_GUARD.equals(outcome.featureId())) {
@@ -168,6 +163,9 @@ final class CompatibilityCoordinator {
                         module, outcome.feature(), classLoader, preferences);
             } else if (FeatureCatalog.ANTI_REVOKE.equals(outcome.featureId())) {
                 result = AntiRevokeHook.install(
+                        module, outcome.feature(), classLoader, preferences);
+            } else if (FeatureCatalog.TABLET_MODE.equals(outcome.featureId())) {
+                result = TabletModeHook.install(
                         module, outcome.feature(), classLoader, preferences);
             } else if (FeatureCatalog.VOICE_FORWARD.equals(outcome.featureId())) {
                 result = VoiceForwardHook.install(
@@ -201,9 +199,24 @@ final class CompatibilityCoordinator {
     }
 
     private static int expectedHookCount(String featureId) {
-        if (FeatureCatalog.READ_RECEIPT_GUARD.equals(featureId)
-                || FeatureCatalog.ANTI_REVOKE.equals(featureId)) {
+        if (FeatureCatalog.SYSTEM_LOCATION.equals(featureId)
+                || FeatureCatalog.WIFI_IDENTITY.equals(featureId)) {
             return 3;
+        }
+        if (FeatureCatalog.TENCENT_LOCATION.equals(featureId)) {
+            return 6;
+        }
+        if (FeatureCatalog.QUICK_MENU.equals(featureId)) {
+            return 9;
+        }
+        if (FeatureCatalog.READ_RECEIPT_GUARD.equals(featureId)) {
+            return 7;
+        }
+        if (FeatureCatalog.ANTI_REVOKE.equals(featureId)) {
+            return 4;
+        }
+        if (FeatureCatalog.TABLET_MODE.equals(featureId)) {
+            return 2;
         }
         return 1;
     }
