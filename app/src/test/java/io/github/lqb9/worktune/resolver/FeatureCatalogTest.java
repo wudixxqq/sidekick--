@@ -18,8 +18,11 @@ public final class FeatureCatalogTest {
         for (FeatureResolver resolver : FeatureCatalog.resolvers()) {
             assertTrue(ids.add(resolver.id()));
         }
-        assertEquals(4, ids.size());
-        assertEquals(ids, new HashSet<>(FeatureCatalog.featureIds()));
+        assertEquals(8, ids.size());
+        assertEquals(ids, new HashSet<>(FeatureCatalog.resolverFeatureIds()));
+        assertEquals(10, new HashSet<>(FeatureCatalog.featureIds()).size());
+        assertTrue(FeatureCatalog.featureIds().contains(FeatureCatalog.SYSTEM_LOCATION));
+        assertTrue(FeatureCatalog.featureIds().contains(FeatureCatalog.WIFI_IDENTITY));
     }
 
     @Test
@@ -49,6 +52,14 @@ public final class FeatureCatalogTest {
                 false,
                 "java.lang.String",
                 null));
+    }
+
+    @Test
+    public void reflectionMethodDescriptorIsDexCompatible() throws Exception {
+        Method method = Fixture.class.getDeclaredMethod("transform", String.class, Object.class);
+        ResolvedMethod resolved = ResolvedMethod.from(method);
+        assertTrue(resolved.descriptor().endsWith(
+                "->transform(Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/String;"));
     }
 
     private static final class Fixture {

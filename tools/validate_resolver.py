@@ -34,6 +34,28 @@ CONVERSATION_SERVICE = "Lcom/tencent/wework/foundation/logic/ConversationService
 MESSAGE_ITEM_VIEW = "Lcom/tencent/wework/msg/views/MessageListBaseItemView;"
 MESSAGE_OBSERVER = "Lcom/tencent/wework/foundation/observer/IMessageObserver;"
 NAME_CARD_API = "Lcom/tencent/wework/namecard/api/INameCard;"
+TOP_BAR_VIEW = "Lcom/tencent/wework/common/views/TopBarView;"
+MAIN_ACTIVITY = "Lcom/tencent/wework/launch/WwMainActivity;"
+ENTERPRISE_API = "Lcom/tencent/wework/enterprisemgr/EnterpriseMgrApiImpl;"
+FOUNDATION_APPLICATION = "Lcom/tencent/wework/foundation/logic/Application;"
+WEWORK_SERVICE = "Lcom/tencent/wework/foundation/impl/WeworkServiceImpl;"
+TENCENT_LOCATION_MANAGER = (
+    "Lcom/tencent/map/geolocation/sapp/TencentLocationManager;"
+)
+TENCENT_LOCATION = "Lcom/tencent/map/geolocation/sapp/TencentLocation;"
+TENCENT_LOCATION_LISTENER = (
+    "Lcom/tencent/map/geolocation/sapp/TencentLocationListener;"
+)
+BASE_TARGET_CLASSES = {
+    MESSAGE_ITEM_VIEW,
+    CONVERSATION_SERVICE,
+    TOP_BAR_VIEW,
+    MAIN_ACTIVITY,
+    ENTERPRISE_API,
+    FOUNDATION_APPLICATION,
+    WEWORK_SERVICE,
+    TENCENT_LOCATION_MANAGER,
+}
 
 SEMANTIC_GROUPS = {
     "photo": {"CameraPostWaterMarkHelper", "6909e854:unknown"},
@@ -253,24 +275,16 @@ def scan_first_pass(apk: APK) -> tuple[dict[str, MethodRecord], dict[str, ClassR
         dex_has_anchor = bool(all_anchors.intersection(map(str, dex.get_strings())))
         for class_def in dex.get_classes():
             owner = class_def.get_name()
-            is_view = owner == MESSAGE_ITEM_VIEW
-            if is_view:
+            is_target = owner in BASE_TARGET_CLASSES
+            if is_target:
                 classes[owner] = class_record(class_def)
-            if not dex_has_anchor and not is_view:
+            if not dex_has_anchor and not is_target:
                 continue
             for method in class_def.get_methods():
                 parameters, returns = split_prototype(method.get_descriptor())
-                if is_view and (
-                    (
-                        method.get_name() == "getMessageItem"
-                        and not parameters
-                        and returns.startswith("L")
-                    )
-                    or (len(parameters) == 2 and returns == "V")
-                ):
+                if is_target:
                     record = method_record(owner, method)
                     methods[record.descriptor] = record
-                    continue
                 if not dex_has_anchor:
                     continue
                 strings = method_strings(method)
@@ -282,7 +296,7 @@ def scan_first_pass(apk: APK) -> tuple[dict[str, MethodRecord], dict[str, ClassR
 
 def target_class_names(first_methods: Iterable[MethodRecord]) -> set[str]:
     methods = tuple(first_methods)
-    targets = {MESSAGE_ITEM_VIEW}
+    targets = set(BASE_TARGET_CLASSES)
     for method in methods:
         if SEMANTIC_GROUPS["photo"].issubset(method.strings) and len(method.parameters) == 2:
             parameter = method.parameters[1]
@@ -295,6 +309,13 @@ def target_class_names(first_methods: Iterable[MethodRecord]) -> set[str]:
             or SEMANTIC_GROUPS["receipt_orchestrator"].issubset(method.strings)
         ):
             targets.add(method.owner)
+            for call in method.calls:
+                try:
+                    owner, _, _, _ = split_method_reference(call)
+                    targets.add(owner)
+                except ValueError:
+                    pass
+        if method.owner == ENTERPRISE_API:
             for call in method.calls:
                 try:
                     owner, _, _, _ = split_method_reference(call)
@@ -326,6 +347,144 @@ def scan_target_classes(
 
 def call_record(call: str, methods: dict[str, MethodRecord]) -> MethodRecord | None:
     return methods.get(normalize(call))
+
+
+def exact_methods(
+    methods: dict[str, MethodRecord],
+    owner: str,
+    name: str,
+    returns: str,
+    parameters: tuple[str | None, ...],
+    is_static: bool | None,
+) -> list[MethodRecord]:
+    return [
+        method
+        for method in methods.values()
+        if method.owner == owner
+        and method.name == name
+        and shape(method, returns, parameters, is_static)
+    ]
+
+
+def platform_candidates(feature: str) -> list[dict[str, str]]:
+    if feature == "system_location":
+        return [
+            {
+                "last_known": "Landroid/location/LocationManager;->getLastKnownLocation(Ljava/lang/String;)Landroid/location/Location;",
+                "latitude": "Landroid/location/Location;->getLatitude()D",
+                "longitude": "Landroid/location/Location;->getLongitude()D",
+            }
+        ]
+    return [
+        {
+            "ssid": "Landroid/net/wifi/WifiInfo;->getSSID()Ljava/lang/String;",
+            "bssid": "Landroid/net/wifi/WifiInfo;->getBSSID()Ljava/lang/String;",
+            "mac": "Landroid/net/wifi/WifiInfo;->getMacAddress()Ljava/lang/String;",
+        }
+    ]
+
+
+def tencent_location_candidates(methods: dict[str, MethodRecord]) -> list[dict[str, str]]:
+    manager = [
+        method for method in methods.values() if method.owner == TENCENT_LOCATION_MANAGER
+    ]
+    requests = sorted(
+        (
+            method
+            for method in manager
+            if method.name in {"requestLocationUpdates", "requestSingleFreshLocation"}
+            and method.returns == "I"
+            and TENCENT_LOCATION_LISTENER in method.parameters
+        ),
+        key=lambda method: method.descriptor,
+    )
+    remove = [
+        method
+        for method in manager
+        if method.name == "removeUpdates"
+        and shape(method, "V", (TENCENT_LOCATION_LISTENER,), False)
+    ]
+    last_known = [
+        method
+        for method in manager
+        if method.name == "getLastKnownLocation"
+        and shape(method, TENCENT_LOCATION, (), False)
+    ]
+    if len(requests) != 4 or len(remove) != 1 or len(last_known) != 1:
+        return []
+    candidate = {
+        f"request_{index}": method.descriptor
+        for index, method in enumerate(requests)
+    }
+    candidate["remove_updates"] = remove[0].descriptor
+    candidate["last_known"] = last_known[0].descriptor
+    return [candidate]
+
+
+def quick_menu_candidates(methods: dict[str, MethodRecord]) -> list[dict[str, str]]:
+    setters = sorted(
+        (
+            method
+            for method in methods.values()
+            if method.owner == TOP_BAR_VIEW
+            and method.name == "setButton"
+            and method.returns == "V"
+            and not method.is_static
+            and 3 <= len(method.parameters) <= 5
+            and method.parameters[0] == "I"
+        ),
+        key=lambda method: method.descriptor,
+    )
+    finish = exact_methods(methods, TOP_BAR_VIEW, "onFinishInflate", "V", (), False)
+    activity_result = exact_methods(
+        methods,
+        MAIN_ACTIVITY,
+        "onActivityResult",
+        "V",
+        ("I", "I", "Landroid/content/Intent;"),
+        False,
+    )
+    lookups: set[str] = set()
+    for setter in setters:
+        for call in setter.calls:
+            if reference_shape(call, TOP_BAR_VIEW, None, "Landroid/widget/TextView;", ("I",)):
+                lookups.add(normalize(call))
+    if len(setters) != 7 or len(finish) != 1 or len(activity_result) != 1 or len(lookups) != 1:
+        return []
+    candidate = {
+        "finish_inflate": finish[0].descriptor,
+        **{f"set_button_{index}": value.descriptor for index, value in enumerate(setters)},
+        "activity_result": activity_result[0].descriptor,
+        "button_lookup": next(iter(lookups)),
+    }
+    return [candidate]
+
+
+def watermark_candidates(methods: dict[str, MethodRecord]) -> list[dict[str, str]]:
+    matches = exact_methods(
+        methods,
+        ENTERPRISE_API,
+        "isChatWatermarkEnabled",
+        "Z",
+        (),
+        False,
+    )
+    return [{"watermark_enabled": matches[0].descriptor}] if len(matches) == 1 else []
+
+
+def tablet_candidates(methods: dict[str, MethodRecord]) -> list[dict[str, str]]:
+    application = exact_methods(
+        methods, FOUNDATION_APPLICATION, "isAndroidPad", "Z", (), True
+    )
+    service = exact_methods(methods, WEWORK_SERVICE, "isAndroidPad", "Z", (), False)
+    if len(application) != 1 or len(service) != 1:
+        return []
+    return [
+        {
+            "application": application[0].descriptor,
+            "service": service[0].descriptor,
+        }
+    ]
 
 
 def receipt_chains(
@@ -376,6 +535,90 @@ def receipt_chains(
                     }
                 )
     return unique_candidates(results)
+
+
+def expanded_receipt_candidates(
+    methods: dict[str, MethodRecord], classes: dict[str, ClassRecord]
+) -> list[dict[str, str]]:
+    capabilities: list[tuple[MethodRecord, str]] = []
+    for api in exact_methods(
+        methods,
+        ENTERPRISE_API,
+        "isNewPersonalMessageStateEnabled",
+        "Z",
+        (),
+        False,
+    ):
+        calls = {
+            call
+            for call in api.calls
+            if reference_shape(call, None, None, "Z", ())
+            and not split_method_reference(call)[0].startswith(
+                ("Ljava/", "Landroid/")
+            )
+        }
+        for call in calls:
+            target = call_record(call, methods)
+            if target is not None and target.is_static:
+                capabilities.append((api, call))
+
+    auto = exact_methods(
+        methods,
+        CONVERSATION_SERVICE,
+        "SetAutoSendAckPosition",
+        "V",
+        (MESSAGE,),
+        False,
+    )
+    front = exact_methods(
+        methods,
+        CONVERSATION_SERVICE,
+        "SetFrontAckPosition",
+        "V",
+        (MESSAGE,),
+        False,
+    )
+    if len(capabilities) != 1 or len(auto) != 1 or len(front) != 1:
+        return []
+    api, model = capabilities[0]
+    results = []
+    for candidate in receipt_chains(methods, classes):
+        results.append(
+            {
+                "primary": candidate["primary"],
+                "orchestrator": candidate["orchestrator"],
+                "api_capability": api.descriptor,
+                "model_capability": model,
+                "ack_dispatch": candidate["ack_dispatch"],
+                "ack_auto_position": auto[0].descriptor,
+                "ack_front_position": front[0].descriptor,
+            }
+        )
+    return unique_candidates(results)
+
+
+def message_binders(methods: dict[str, MethodRecord]) -> list[str]:
+    view_methods = [
+        method for method in methods.values() if method.owner == MESSAGE_ITEM_VIEW
+    ]
+    results: set[str] = set()
+    for getter in view_methods:
+        if getter.name != "getMessageItem" or getter.parameters or getter.returns == "V":
+            continue
+        model = getter.returns
+        for candidate in view_methods:
+            if not shape(candidate, "V", (None, model), False):
+                continue
+            model_calls = 0
+            for call in candidate.calls:
+                try:
+                    call_owner, _, _, _ = split_method_reference(call)
+                except ValueError:
+                    continue
+                model_calls += call_owner == model
+            if model_calls >= 2:
+                results.add(candidate.descriptor)
+    return sorted(results)
 
 
 def anti_chains(
@@ -467,7 +710,13 @@ def anti_chains(
                                 "instance_predicate": instance.descriptor,
                             }
                         )
-    return unique_candidates(results)
+    binders = message_binders(methods)
+    if len(binders) != 1:
+        return []
+    return unique_candidates(
+        {**candidate, "badge_binder": binders[0]}
+        for candidate in results
+    )
 
 
 def photo_candidates(
@@ -622,12 +871,18 @@ def validate_apk(path: Path) -> dict:
     methods = {**first_methods, **target_methods}
     classes = {**first_classes, **target_classes}
 
-    receipts = receipt_chains(methods, classes)
+    receipts = expanded_receipt_candidates(methods, classes)
     anti = anti_chains(receipts, methods, classes)
     features = [
+        feature_result("system_location", platform_candidates("system_location")),
+        feature_result("tencent_location", tencent_location_candidates(methods)),
+        feature_result("wifi_identity", platform_candidates("wifi_identity")),
+        feature_result("quick_menu", quick_menu_candidates(methods)),
+        feature_result("chat_watermark", watermark_candidates(methods)),
         feature_result("photo_replacement", photo_candidates(methods, classes)),
         feature_result("read_receipt_guard", receipts),
         feature_result("anti_revoke", anti),
+        feature_result("tablet_mode", tablet_candidates(methods)),
         feature_result("voice_forward", voice_candidates(anti, methods, classes)),
     ]
     package_name = apk.get_package()
@@ -676,10 +931,12 @@ def main() -> int:
         gc.collect()
 
     result = {
-        "schema": 2,
+        "schema": 3,
         "target_package": TARGET_PACKAGE,
-        "contract_count": 4,
+        "contract_count": 10,
         "evidence_dimensions": [
+            "stable_platform_api",
+            "stable_target_boundary",
             "semantic_strings",
             "parameters_and_return",
             "numeric_constants",

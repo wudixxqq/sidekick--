@@ -44,6 +44,27 @@ public final class ResolvedMethod {
                 Modifier.isStatic(method.getModifiers()));
     }
 
+    public static ResolvedMethod from(Method method) {
+        List<String> parameters = new ArrayList<>();
+        StringBuilder descriptor = new StringBuilder();
+        descriptor.append(typeDescriptor(method.getDeclaringClass()))
+                .append("->")
+                .append(method.getName())
+                .append('(');
+        for (Class<?> parameter : method.getParameterTypes()) {
+            parameters.add(parameter.getTypeName());
+            descriptor.append(typeDescriptor(parameter));
+        }
+        descriptor.append(')').append(typeDescriptor(method.getReturnType()));
+        return new ResolvedMethod(
+                descriptor.toString(),
+                method.getDeclaringClass().getTypeName(),
+                method.getName(),
+                method.getReturnType().getTypeName(),
+                parameters,
+                Modifier.isStatic(method.getModifiers()));
+    }
+
     public static ResolvedMethod fromJson(String value) throws JSONException {
         JSONObject json = new JSONObject(value);
         JSONArray params = json.getJSONArray("parameters");
@@ -110,5 +131,42 @@ public final class ResolvedMethod {
 
     public boolean isStatic() {
         return isStatic;
+    }
+
+    private static String typeDescriptor(Class<?> type) {
+        if (type.isArray()) {
+            return type.getName().replace('.', '/');
+        }
+        if (!type.isPrimitive()) {
+            return "L" + type.getName().replace('.', '/') + ";";
+        }
+        if (type == void.class) {
+            return "V";
+        }
+        if (type == boolean.class) {
+            return "Z";
+        }
+        if (type == byte.class) {
+            return "B";
+        }
+        if (type == char.class) {
+            return "C";
+        }
+        if (type == short.class) {
+            return "S";
+        }
+        if (type == int.class) {
+            return "I";
+        }
+        if (type == long.class) {
+            return "J";
+        }
+        if (type == float.class) {
+            return "F";
+        }
+        if (type == double.class) {
+            return "D";
+        }
+        throw new IllegalArgumentException("Unsupported primitive " + type);
     }
 }

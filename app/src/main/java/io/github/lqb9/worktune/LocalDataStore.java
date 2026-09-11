@@ -48,6 +48,14 @@ public final class LocalDataStore {
         return new File(context.getFilesDir(), PHOTO_FILE);
     }
 
+    static File photoImportFile(Context context) {
+        return new File(context.getFilesDir(), PHOTO_FILE + ".import");
+    }
+
+    static void commitPhotoImport(Context context) throws IOException {
+        commitPhotoFile(photoImportFile(context), photoFile(context));
+    }
+
     public static void importPhoto(Context context, Uri source) throws IOException {
         File destination = photoFile(context);
         File temporary = new File(context.getFilesDir(), PHOTO_FILE + ".tmp");
@@ -71,6 +79,15 @@ public final class LocalDataStore {
             throw error;
         }
 
+        commitPhotoFile(temporary, destination);
+    }
+
+    private static void commitPhotoFile(File temporary, File destination) throws IOException {
+        if (!temporary.isFile() || temporary.length() <= 0
+                || temporary.length() > MAX_PHOTO_BYTES) {
+            temporary.delete();
+            throw new IOException("Selected image exceeds the allowed size");
+        }
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         try (InputStream input = new FileInputStream(temporary)) {

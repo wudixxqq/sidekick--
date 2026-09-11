@@ -35,7 +35,11 @@ final class ReadReceiptHook {
         LinkedHashMap<String, XposedInterface.Hooker> hookers = new LinkedHashMap<>();
         hookers.put("primary", booleanGuard);
         hookers.put("orchestrator", booleanGuard);
+        hookers.put("api_capability", booleanGuard);
+        hookers.put("model_capability", booleanGuard);
         hookers.put("ack_dispatch", voidGuard);
+        hookers.put("ack_auto_position", voidGuard);
+        hookers.put("ack_front_position", voidGuard);
         return HookTransaction.install(module, feature, classLoader, hookers);
     }
 }
