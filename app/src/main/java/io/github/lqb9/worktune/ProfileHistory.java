@@ -44,23 +44,31 @@ public final class ProfileHistory {
         add(preferences, FeaturePreferences.KEY_WIFI_HISTORY, profile.toJson(), profile.summary());
     }
 
+    /**
+     * Returns a history value with {@code profile} appended and older duplicates removed.
+     * This pure form lets the module commit the profile and its history atomically.
+     */
+    public static String withLocation(String encoded, LocationProfile profile) {
+        return append(encoded, profile.toJson(), profile.summary());
+    }
+
+    /**
+     * Returns a history value with {@code profile} appended and older duplicates removed.
+     */
+    public static String withWifi(String encoded, WifiProfile profile) {
+        return append(encoded, profile.toJson(), profile.summary());
+    }
+
     private static List<JSONObject> read(SharedPreferences preferences, String key) {
-        List<JSONObject> result = new ArrayList<>();
         if (preferences == null) {
-            return result;
+            return new ArrayList<>();
         }
         try {
-            JSONArray array = new JSONArray(preferences.getString(key, "[]"));
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject value = array.optJSONObject(i);
-                if (value != null) {
-                    result.add(value);
-                }
-            }
+            return read(preferences.getString(key, "[]"));
         } catch (Exception ignored) {
             // Corrupt history is ignored and replaced on the next save.
+            return new ArrayList<>();
         }
-        return result;
     }
 
     private static synchronized void add(
@@ -72,20 +80,47 @@ public final class ProfileHistory {
             return;
         }
         try {
-            List<JSONObject> values = read(preferences, key);
-            values.removeIf(item -> identity.equals(summary(item)));
-            values.add(value);
-            while (values.size() > LIMIT) {
-                values.remove(0);
-            }
-            JSONArray array = new JSONArray();
-            for (JSONObject item : values) {
-                array.put(item);
-            }
-            preferences.edit().putString(key, array.toString()).apply();
+            String encoded = preferences.getString(key, "[]");
+            preferences.edit().putString(key, append(encoded, value, identity)).apply();
         } catch (RuntimeException ignored) {
             // Preference errors must not affect the target process.
         }
+    }
+
+    private static List<JSONObject> read(String encoded) {
+        List<JSONObject> result = new ArrayList<>();
+        if (encoded == null) {
+            return result;
+        }
+        try {
+            JSONArray array = new JSONArray(encoded);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject value = array.optJSONObject(i);
+                if (value != null) {
+                    result.add(value);
+                }
+            }
+        } catch (Exception ignored) {
+            // Corrupt history is replaced on the next save.
+        }
+        return result;
+    }
+
+    private static synchronized String append(
+            String encoded,
+            JSONObject value,
+            String identity) {
+        List<JSONObject> values = read(encoded);
+        values.removeIf(item -> identity.equals(summary(item)));
+        values.add(value);
+        while (values.size() > LIMIT) {
+            values.remove(0);
+        }
+        JSONArray array = new JSONArray();
+        for (JSONObject item : values) {
+            array.put(item);
+        }
+        return array.toString();
     }
 
     private static String summary(JSONObject item) {
