@@ -1,5 +1,6 @@
 package io.github.lqb9.worktune.hook;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.wifi.WifiInfo;
@@ -32,6 +33,7 @@ final class WifiIdentityHook {
         return HookTransaction.install(module, feature, classLoader, hookers);
     }
 
+    @SuppressLint("MissingPermission")
     @SuppressWarnings("deprecation")
     static WifiProfile captureActual(Context context) {
         BYPASS.set(Boolean.TRUE);
