@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">WorkTune</string>
     <string name="module_description">An LSPosed toolbox that resolves target hooks from semantic evidence</string>
+    <string name="console_description">A compact module console. Full feature settings live in the in-app quick menu.</string>
     <string name="status_waiting">Waiting for the LSPosed service…</string>
     <string name="status_connected">Connected: %1$s · API %2$d</string>
     <string name="status_unavailable">LSPosed is not connected; settings are unavailable</string>
@@ -9,6 +10,12 @@
     <string name="resolver_summary">Re-resolves hooks from strings, signatures and call structure after an update. No version-to-name map.</string>
     <string name="quick_menu_title">In-app quick menu</string>
     <string name="quick_menu_summary">Long-press the top-right + button on the home screen; enabled by default.</string>
+    <string name="console_information">&lt;-Version-&gt;\nModule version: %1$s\nModule status: %2$s\n\n&lt;-Automatic compatibility-&gt;\n%3$s\n\n&lt;-Usage-&gt;\nLong-press the top-right + button on the target app home screen for feature settings. Fully restart the target app after changing automatic scan.</string>
+    <string name="diagnostic_console_summary">Generated: %1$s\nTarget app: %2$s (versionCode %3$d)\nActual/requested hooks: %4$d/%5$d\nSafely disabled features: %6$d</string>
+    <string name="preference_update_failed">Could not save the setting; check the LSPosed service</string>
+    <string name="console_privacy_note">Diagnostics stay on-device and are not uploaded by default. Full feature settings are in the target app quick menu.</string>
+    <string name="github_project">GitHub project</string>
+    <string name="browser_unavailable">No browser is available</string>
     <string name="location_section">Location profile</string>
     <string name="location_title">Simulate location</string>
     <string name="location_summary">Covers system Location and Tencent callbacks; incomplete profiles fail safely.</string>
