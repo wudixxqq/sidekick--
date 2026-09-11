@@ -39,7 +39,7 @@ WorkTune 把发现引擎与 Hook 行为完全分开。解析包不导入 libxpos
 ### 快捷菜单、Wi‑Fi、水印与平板模式
 
 - 快捷菜单验证 TopBar 的全部七个 `setButton` 重载、布局完成回调和主界面结果回调；右按钮查询方法由 setter 调用图中的 `(int) -> TextView` 唯一关系得出。逻辑按钮号 8 是稳定 UI 协议常量，不是混淆名称。
-- Wi‑Fi Hook 只修改 `WifiInfo` 的 SSID/BSSID/MAC 公开 getter，不构造对象或写 `mWifiSsid` 等私有 ROM 字段；读取真实 Wi‑Fi 时使用线程内旁路。
+- Wi‑Fi Hook 同时处理 `WifiManager.getConnectionInfo()` 与 `WifiInfo` 的 SSID/BSSID/MAC 公开 getter；Android 11+ 优先用公开 `WifiInfo.Builder` 返回一致对象，始终不写 `mWifiSsid` 等私有 ROM 字段。读取真实 Wi‑Fi 时使用线程内旁路。
 - 水印验证企业管理 API 的无参 boolean 边界。
 - 平板模式要求 Application 静态判定和服务实例判定同时存在，作为两次 Hook 的单项事务。
 
@@ -74,7 +74,7 @@ WorkTune 把发现引擎与 Hook 行为完全分开。解析包不导入 libxpos
 
 ## 唯一性、反射和 Hook 回执
 
-同一功能跨 base/split 汇总后的完整角色集合必须只有一个。任一 APK 来源无法扫描时，不利用不完整搜索空间判定唯一。10 项功能当前请求 37 个 HookHandle；随后再次检查：
+同一功能跨 base/split 汇总后的完整角色集合必须只有一个。任一 APK 来源无法扫描时，不利用不完整搜索空间判定唯一。10 项功能当前请求 38 个 HookHandle；随后再次检查：
 
 - 方法是否真实存在；
 - 返回值、参数和 static 标志；
@@ -91,6 +91,7 @@ Hook 层逐功能创建事务。每次 `intercept` 返回的 HookHandle 必须�
 - Binder 调用 UID 必须属于模块自身或唯一作用域包；
 - `call` 只接收大小受限、结构校验过的诊断 JSON；
 - 设置写入只接受白名单 boolean/string 键，由模块进程转交 LSPosed 设置服务；服务未连接时先进入模块私有队列，连接后再提交；
+- 宿主进程保留远程偏好监听器，并对快捷菜单刚接受的修改做进程内即时覆盖，避免继续读取启动时旧快照；
 - `openFile` 对正式照片只提供只读访问；
 - 企业微信内选图写入独立暂存文件，只有大小与 Bitmap 边界校验通过后才原子提交；
 - 不提供 query/insert/update/delete；

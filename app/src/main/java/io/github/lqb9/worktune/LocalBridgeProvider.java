@@ -56,7 +56,8 @@ public final class LocalBridgeProvider extends ContentProvider {
         }
         try {
             JSONObject json = new JSONObject(report);
-            if (json.optInt("schema") != 2
+            int schema = json.optInt("schema");
+            if ((schema != 2 && schema != 3)
                     || !TARGET_PACKAGE.equals(json.optString("targetPackage"))) {
                 throw new IllegalArgumentException("Invalid diagnostic report envelope");
             }

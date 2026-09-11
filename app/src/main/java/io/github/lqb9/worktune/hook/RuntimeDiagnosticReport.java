@@ -1,6 +1,7 @@
 package io.github.lqb9.worktune.hook;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 
 import org.json.JSONArray;
@@ -10,7 +11,10 @@ import java.util.List;
 import java.util.Map;
 
 import io.github.lqb9.worktune.BuildConfig;
+import io.github.lqb9.worktune.FeaturePreferences;
+import io.github.lqb9.worktune.LocationProfile;
 import io.github.lqb9.worktune.LocalBridgeContract;
+import io.github.lqb9.worktune.WifiProfile;
 import io.github.lqb9.worktune.resolver.ApkIdentity;
 import io.github.lqb9.worktune.resolver.FeatureCatalog;
 import io.github.lqb9.worktune.resolver.ResolutionOutcome;
@@ -25,9 +29,10 @@ final class RuntimeDiagnosticReport {
             long durationMs,
             Map<String, ResolutionOutcome> outcomes,
             List<HookInstallResult> hooks,
-            String fatalError) throws Exception {
+            String fatalError,
+            SharedPreferences preferences) throws Exception {
         JSONObject root = new JSONObject();
-        root.put("schema", 2);
+        root.put("schema", 3);
         root.put("generatedAtEpochMs", System.currentTimeMillis());
         root.put("moduleVersion", BuildConfig.VERSION_NAME);
         root.put("targetPackage", identity.packageName());
@@ -37,6 +42,7 @@ final class RuntimeDiagnosticReport {
         root.put("apkSourceCount", identity.sourcePaths().size());
         root.put("durationMs", durationMs);
         root.put("networkUpload", false);
+        root.put("configurationAtStartup", configuration(preferences));
         if (fatalError != null) {
             root.put("fatalError", fatalError);
         }
@@ -105,6 +111,56 @@ final class RuntimeDiagnosticReport {
                         && everyInstallVerified
                         && expectedTotal == actualTotal);
         return root.toString(2);
+    }
+
+    private static JSONObject configuration(SharedPreferences preferences) {
+        JSONObject value = new JSONObject();
+        try {
+            value.put("remotePreferencesAvailable", preferences != null);
+            value.put(
+                    "liveUpdateListenerRegistered",
+                    preferences instanceof LivePreferences
+                            && ((LivePreferences) preferences).remoteListenerRegistered());
+            value.put("resolverEnabled", enabled(
+                    preferences, FeaturePreferences.KEY_RESOLVER_ENABLED, true));
+            value.put("quickMenuEnabled", enabled(
+                    preferences, FeaturePreferences.KEY_QUICK_MENU, true));
+            value.put("locationEnabled", enabled(
+                    preferences, FeaturePreferences.KEY_LOCATION_SPOOF, false));
+            value.put("locationProfileComplete", LocationProfile.read(preferences) != null);
+            value.put("wifiEnabled", enabled(
+                    preferences, FeaturePreferences.KEY_WIFI_SPOOF, false));
+            value.put("wifiProfileComplete", WifiProfile.read(preferences) != null);
+            value.put("watermarkEnabled", enabled(
+                    preferences, FeaturePreferences.KEY_CHAT_WATERMARK, false));
+            value.put("photoEnabled", enabled(
+                    preferences, FeaturePreferences.KEY_REPLACE_PHOTO, false));
+            value.put("readReceiptEnabled", enabled(
+                    preferences, FeaturePreferences.KEY_HIDE_READ_RECEIPT, false));
+            value.put("antiRevokeEnabled", enabled(
+                    preferences, FeaturePreferences.KEY_ANTI_REVOKE, false));
+            value.put("tabletModeEnabled", enabled(
+                    preferences, FeaturePreferences.KEY_TABLET_MODE, false));
+            value.put("voiceForwardEnabled", enabled(
+                    preferences, FeaturePreferences.KEY_VOICE_FORWARD, false));
+        } catch (Exception ignored) {
+            // Diagnostics must never interfere with the target process.
+        }
+        return value;
+    }
+
+    private static boolean enabled(
+            SharedPreferences preferences,
+            String key,
+            boolean defaultValue) {
+        if (preferences == null) {
+            return defaultValue;
+        }
+        try {
+            return preferences.getBoolean(key, defaultValue);
+        } catch (RuntimeException ignored) {
+            return defaultValue;
+        }
     }
 
     static void publish(Context context, String report) {

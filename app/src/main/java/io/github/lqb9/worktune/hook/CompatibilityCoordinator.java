@@ -103,7 +103,12 @@ final class CompatibilityCoordinator {
             if (identity != null) {
                 try {
                     String report = RuntimeDiagnosticReport.create(
-                            identity, duration, outcomes, hookResults, fatalError);
+                            identity,
+                            duration,
+                            outcomes,
+                            hookResults,
+                            fatalError,
+                            featurePreferences);
                     RuntimeDiagnosticReport.publish(context, report);
                     module.log(Log.INFO, TAG, "Local diagnostic report saved; upload=false");
                 } catch (Exception | LinkageError error) {
@@ -199,9 +204,11 @@ final class CompatibilityCoordinator {
     }
 
     private static int expectedHookCount(String featureId) {
-        if (FeatureCatalog.SYSTEM_LOCATION.equals(featureId)
-                || FeatureCatalog.WIFI_IDENTITY.equals(featureId)) {
+        if (FeatureCatalog.SYSTEM_LOCATION.equals(featureId)) {
             return 3;
+        }
+        if (FeatureCatalog.WIFI_IDENTITY.equals(featureId)) {
+            return 4;
         }
         if (FeatureCatalog.TENCENT_LOCATION.equals(featureId)) {
             return 6;

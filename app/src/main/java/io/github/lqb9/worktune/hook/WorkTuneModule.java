@@ -21,7 +21,14 @@ public final class WorkTuneModule extends XposedModule {
     public void onModuleLoaded(ModuleLoadedParam param) {
         processName = param.getProcessName();
         try {
-            featurePreferences = getRemotePreferences(FeaturePreferences.GROUP);
+            LivePreferences livePreferences = new LivePreferences(
+                    getRemotePreferences(FeaturePreferences.GROUP));
+            featurePreferences = livePreferences;
+            log(
+                    livePreferences.remoteListenerRegistered() ? Log.INFO : Log.WARN,
+                    TAG,
+                    "Remote preference live updates="
+                            + livePreferences.remoteListenerRegistered());
         } catch (RuntimeException error) {
             featurePreferences = null;
             log(Log.WARN, TAG, "Remote preferences unavailable; all modifying features stay off");

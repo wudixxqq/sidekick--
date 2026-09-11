@@ -183,11 +183,18 @@ final class QuickMenuHook {
                     Double.toString(profile.longitude()));
             values.putString(FeaturePreferences.KEY_PLACE_NAME, profile.name());
             values.putString(FeaturePreferences.KEY_PLACE_ADDRESS, profile.address());
-            boolean saved = RemoteSettingsBridge.update(activity, values, true, false);
+            values.putBoolean(
+                    FeaturePreferences.KEY_LOCATION_SPOOF,
+                    PreferenceChecks.enabled(
+                            preferences, FeaturePreferences.KEY_LOCATION_SPOOF));
+            RemoteSettingsBridge.UpdateResult result = RemoteSettingsBridge.update(
+                    activity, preferences, values, true, false);
             Toast.makeText(
                     activity,
-                    saved ? "已更新为地图选点位置" : "选点有效，但保存失败",
-                    saved ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+                    result.accepted()
+                            ? result.message("地图位置")
+                            : "选点有效，但" + result.message("地图位置"),
+                    result.persisted() ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
         } catch (RuntimeException error) {
             Toast.makeText(activity, "未获取到有效选点结果", Toast.LENGTH_LONG).show();
         }

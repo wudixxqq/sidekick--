@@ -145,7 +145,18 @@ final class QuickSettingsDialog {
                 FeaturePreferences.KEY_BACKGROUND_BLUR, false));
         addButton("直接选择替换照片", ignored -> choosePhoto());
         addButton("打开 WorkTune 查看/导出诊断", ignored -> openModule());
-        addButton("保存全部开关", ignored -> saveSwitches());
+        addButton("重新保存全部开关", ignored -> saveSwitches());
+
+        bindSwitch(quickMenu, FeaturePreferences.KEY_QUICK_MENU, "快捷菜单");
+        bindSwitch(location, FeaturePreferences.KEY_LOCATION_SPOOF, "位置模拟");
+        bindSwitch(wifi, FeaturePreferences.KEY_WIFI_SPOOF, "Wi‑Fi 模拟");
+        bindSwitch(watermark, FeaturePreferences.KEY_CHAT_WATERMARK, "聊天水印");
+        bindSwitch(photo, FeaturePreferences.KEY_REPLACE_PHOTO, "照片替换");
+        bindSwitch(receipt, FeaturePreferences.KEY_HIDE_READ_RECEIPT, "已读回执");
+        bindSwitch(antiRevoke, FeaturePreferences.KEY_ANTI_REVOKE, "防撤回");
+        bindSwitch(tablet, FeaturePreferences.KEY_TABLET_MODE, "平板模式");
+        bindSwitch(voice, FeaturePreferences.KEY_VOICE_FORWARD, "语音转发");
+        bindSwitch(blur, FeaturePreferences.KEY_BACKGROUND_BLUR, "背景模糊");
 
         TextView note = new TextView(activity);
         note.setText("提示：匹配不唯一时只停用对应功能；位置与 Wi‑Fi 数据只保存在本机。"
@@ -168,7 +179,22 @@ final class QuickSettingsDialog {
         values.putBoolean(FeaturePreferences.KEY_TABLET_MODE, tablet.isChecked());
         values.putBoolean(FeaturePreferences.KEY_VOICE_FORWARD, voice.isChecked());
         values.putBoolean(FeaturePreferences.KEY_BACKGROUND_BLUR, blur.isChecked());
-        notifySaved(RemoteSettingsBridge.update(activity, values, false, false), "开关");
+        notifySaved(
+                RemoteSettingsBridge.update(
+                        activity, preferences, values, false, false),
+                "开关");
+    }
+
+    private void bindSwitch(Switch control, String key, String label) {
+        control.setOnCheckedChangeListener((button, checked) -> {
+            Bundle values = new Bundle();
+            values.putBoolean(key, checked);
+            RemoteSettingsBridge.UpdateResult result = RemoteSettingsBridge.update(
+                    activity, preferences, values, false, false);
+            if (!result.persisted()) {
+                notifySaved(result, label);
+            }
+        });
     }
 
     private LocationProfile saveLocation(boolean notify) {
@@ -185,11 +211,15 @@ final class QuickSettingsDialog {
                     Double.toString(profile.longitude()));
             values.putString(FeaturePreferences.KEY_PLACE_NAME, profile.name());
             values.putString(FeaturePreferences.KEY_PLACE_ADDRESS, profile.address());
-            boolean saved = RemoteSettingsBridge.update(activity, values, true, false);
+            values.putBoolean(
+                    FeaturePreferences.KEY_LOCATION_SPOOF,
+                    location.isChecked());
+            RemoteSettingsBridge.UpdateResult result = RemoteSettingsBridge.update(
+                    activity, preferences, values, true, false);
             if (notify) {
-                notifySaved(saved, "位置");
+                notifySaved(result, "位置");
             }
-            return saved ? profile : null;
+            return result.accepted() ? profile : null;
         } catch (RuntimeException error) {
             if (notify) {
                 Toast.makeText(activity, error.getMessage(), Toast.LENGTH_LONG).show();
@@ -208,11 +238,13 @@ final class QuickSettingsDialog {
             values.putString(FeaturePreferences.KEY_WIFI_SSID, profile.ssid());
             values.putString(FeaturePreferences.KEY_WIFI_BSSID, profile.bssid());
             values.putString(FeaturePreferences.KEY_WIFI_MAC, profile.mac());
-            boolean saved = RemoteSettingsBridge.update(activity, values, false, true);
+            values.putBoolean(FeaturePreferences.KEY_WIFI_SPOOF, wifi.isChecked());
+            RemoteSettingsBridge.UpdateResult result = RemoteSettingsBridge.update(
+                    activity, preferences, values, false, true);
             if (notify) {
-                notifySaved(saved, "Wi‑Fi 身份");
+                notifySaved(result, "Wi‑Fi 身份");
             }
-            return saved ? profile : null;
+            return result.accepted() ? profile : null;
         } catch (RuntimeException error) {
             if (notify) {
                 Toast.makeText(activity, error.getMessage(), Toast.LENGTH_LONG).show();
@@ -321,11 +353,11 @@ final class QuickSettingsDialog {
         }
     }
 
-    private void notifySaved(boolean saved, String label) {
+    private void notifySaved(RemoteSettingsBridge.UpdateResult result, String label) {
         Toast.makeText(
                 activity,
-                saved ? label + "已保存" : label + "保存失败，请打开 WorkTune 重试",
-                saved ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+                result.message(label),
+                result.persisted() ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
     }
 
     private void applyBlur(AlertDialog dialog) {
