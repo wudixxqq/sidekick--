@@ -8,10 +8,10 @@ body:
       value: |
         Do not upload APKs, account identifiers, messages, company data, full logs, or decompiled code.
   - type: input
-    id: worktune-version
+    id: sidekick-tool-version
     attributes:
-      label: WorkTune version
-      placeholder: 0.1.0-alpha.1
+      label: sidekick-tool version
+      placeholder: 1.0.0
     validations:
       required: true
   - type: input

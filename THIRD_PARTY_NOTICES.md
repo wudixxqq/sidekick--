@@ -1,6 +1,6 @@
 # Third-party notices
 
-WorkTune 当前直接依赖：
+sidekick-tool 当前直接依赖：
 
 - [libxposed API](https://github.com/libxposed/api) 与 [libxposed service](https://github.com/libxposed/service)，Apache License 2.0。
 - [DexKit](https://github.com/LuckyPray/DexKit)。除其 `Core/` 外采用 Apache License 2.0；`Core/` 采用 LGPL-3.0-or-later。发布二进制时请保留对应许可证与可替换/调试所需权利。

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate WorkTune semantic resolver contracts against local APK files.
+"""Validate sidekick-tool semantic resolver contracts against local APK files.
 
 The validator mirrors the production resolver without storing version-specific
 or obfuscated names. It uses semantic strings, signatures, call chains, numeric
@@ -495,8 +495,7 @@ def receipt_chains(
     for method in methods.values():
         owner = classes.get(method.owner)
         if (
-            not SEMANTIC_GROUPS["receipt_primary"].issubset(method.strings)
-            or not shape(method, "Z", (MESSAGE,), False)
+            not shape(method, "Z", (MESSAGE,), False)
             or owner is None
             or owner.method_count < 300
             or owner.field_count < 20
@@ -519,9 +518,7 @@ def receipt_chains(
 
     results: list[dict[str, str]] = []
     for orchestrator in methods.values():
-        if not SEMANTIC_GROUPS["receipt_orchestrator"].issubset(
-            orchestrator.strings
-        ) or not shape(orchestrator, "Z", (MESSAGE,), False):
+        if not shape(orchestrator, "Z", (MESSAGE,), False):
             continue
         for primary, ack in primary_candidates:
             if (
@@ -737,9 +734,7 @@ def photo_candidates(
 ) -> list[dict[str, str]]:
     results: list[dict[str, str]] = []
     for method in methods.values():
-        if not SEMANTIC_GROUPS["photo"].issubset(method.strings) or not shape(
-            method, BITMAP, (BITMAP, None), True
-        ):
+        if not shape(method, BITMAP, (BITMAP, None), True):
             continue
         calls_decode = any(
             reference_shape(

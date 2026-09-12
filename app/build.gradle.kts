@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.lqb9.worktune"
+    namespace = "io.github.lqb9.sidekicktool"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -12,17 +12,16 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "io.github.lqb9.worktune"
+        applicationId = "io.github.lqb9.sidekicktool"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.1.0-alpha.6"
+        versionCode = 10
+        versionName = "1.0.0"
     }
 
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
         }
         release {
             isMinifyEnabled = true
@@ -50,6 +49,14 @@ android {
     lint {
         abortOnError = true
         checkReleaseBuilds = true
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("sidekick-tool.apk")
+        }
     }
 }
 

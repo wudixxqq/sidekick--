@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "WorkTune"
+rootProject.name = "sidekick-tool"
 include(":app")
