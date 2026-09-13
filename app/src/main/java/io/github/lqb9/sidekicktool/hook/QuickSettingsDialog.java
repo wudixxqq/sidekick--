@@ -730,6 +730,8 @@ final class QuickSettingsDialog {
             intent.setClassName(BuildConfig.APPLICATION_ID, MainActivity.class.getName());
             String report = HookProcessStorage.latestDiagnostic(activity);
             if (report != null && !report.isBlank()) {
+                report = RuntimeDiagnosticReport.withLiveState(
+                        report, activity, preferences);
                 intent.putExtra(MainActivity.EXTRA_DIAGNOSTIC_REPORT, report);
             }
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK

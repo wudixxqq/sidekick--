@@ -11,7 +11,7 @@
     <string name="quick_menu_title">企业微信内快捷菜单</string>
     <string name="quick_menu_summary">长按主页右上角“+”打开完整设置；默认开启。</string>
     <string name="console_information">&lt;-版本信息-&gt;\n模块版本：%1$s\n模块状态：%2$s\n\n&lt;-自动兼容结果-&gt;\n%3$s\n\n&lt;-使用说明-&gt;\n功能设置请在企业微信主页长按右上角“+”打开。自动兼容扫描开关变更后需完整重启企业微信。</string>
-    <string name="diagnostic_console_summary">生成：%1$s\n企业微信：%2$s（versionCode %3$d）\n实际/请求 Hook：%4$d/%5$d\n安全停用功能：%6$d 项</string>
+    <string name="diagnostic_console_summary">生成：%1$s\n报告模块：%7$s\n企业微信：%2$s（versionCode %3$d）\n实际/请求 Hook：%4$d/%5$d\n安全停用功能：%6$d 项</string>
     <string name="preference_update_failed">设置保存失败，请确认 LSPosed 服务可用</string>
     <string name="console_privacy_note">诊断仅保存在本机，默认不上传；完整功能配置位于企业微信快捷菜单。</string>
     <string name="github_project">GitHub 项目地址</string>

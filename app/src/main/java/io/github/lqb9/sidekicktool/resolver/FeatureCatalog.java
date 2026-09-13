@@ -18,6 +18,8 @@ public final class FeatureCatalog {
     public static final String VOICE_FORWARD = "voice_forward";
 
     static final String SEED_PHOTO = "seed.photo_pipeline";
+    static final String SEED_PHOTO_UPLOAD = "seed.photo_upload";
+    static final String SEED_PHOTO_CAPTURE = "seed.photo_capture";
     static final String SEED_RECEIPT_PRIMARY = "seed.receipt_primary";
     static final String SEED_RECEIPT_ORCHESTRATOR = "seed.receipt_orchestrator";
 
@@ -55,6 +57,12 @@ public final class FeatureCatalog {
         groups.put(SEED_PHOTO, List.of(
                 "CameraPostWaterMarkHelper",
                 "6909e854:unknown"));
+        groups.put(SEED_PHOTO_UPLOAD, List.of(
+                "doUploadFace,vid:",
+                ",forceAdd:"));
+        groups.put(SEED_PHOTO_CAPTURE, List.of(
+                "Photo captured: ",
+                "Photo displayed: "));
         groups.put(SEED_RECEIPT_PRIMARY, List.of(
                 "doSendReceiptionAck",
                 "doSendReceiptionAck invalide msg"));

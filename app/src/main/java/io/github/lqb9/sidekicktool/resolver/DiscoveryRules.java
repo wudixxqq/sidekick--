@@ -5,6 +5,7 @@ import org.luckypray.dexkit.result.FieldData;
 import org.luckypray.dexkit.result.MethodData;
 import org.luckypray.dexkit.result.UsingFieldData;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
@@ -18,7 +19,7 @@ final class DiscoveryRules {
     static final String BITMAP = "android.graphics.Bitmap";
     static final String MESSAGE = "com.tencent.wework.foundation.model.Message";
     static final String PB_MESSAGE =
-            "com.tencent.wework.foundation.model.pb.WwMessage.Message";
+            "com.tencent.wework.foundation.model.pb.WwMessage$Message";
     static final String CONVERSATION_SERVICE =
             "com.tencent.wework.foundation.logic.ConversationService";
     static final String MESSAGE_ITEM_VIEW =
@@ -36,6 +37,14 @@ final class DiscoveryRules {
             "com.tencent.wework.common.views.TopBarView";
     static final String MAIN_ACTIVITY =
             "com.tencent.wework.launch.WwMainActivity";
+    static final String ATTENDANCE_SERVICE =
+            "com.tencent.wework.foundation.logic.AttendanceService";
+    static final String ATTENDANCE_PACKAGE_PREFIX =
+            "com.tencent.wework.enterprise.attendance.";
+    static final String CUSTOM_CAMERA_X_ACTIVITY =
+            "com.tencent.wework.msg.controller.camerax.CustomCameraXActivity";
+    static final String MESSAGE_API_IMPL =
+            "com.tencent.wework.msg.temp.MsgApiImpl";
     static final String TENCENT_LOCATION_MANAGER =
             "com.tencent.map.geolocation.sapp.TencentLocationManager";
     static final String TENCENT_LOCATION =
@@ -154,6 +163,16 @@ final class DiscoveryRules {
         int count = 0;
         for (FieldData field : owner.getFields()) {
             if (typeName.equals(field.getTypeName())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    static int countFieldTypes(Class<?> owner, String typeName) {
+        int count = 0;
+        for (Field field : owner.getDeclaredFields()) {
+            if (typeName.equals(field.getType().getTypeName())) {
                 count++;
             }
         }

@@ -1,5 +1,9 @@
 package io.github.lqb9.sidekicktool.resolver;
 
+import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
+
 import org.luckypray.dexkit.result.ClassData;
 import org.luckypray.dexkit.result.MethodData;
 import org.luckypray.dexkit.query.matchers.MethodMatcher;
@@ -344,20 +348,83 @@ final class FeatureResolvers {
 
         @Override
         public List<ResolvedFeature> discover(DiscoveryContext context) {
-            List<ResolvedFeature> results = new ArrayList<>();
+            Map<String, ResolvedMethod> methods = new LinkedHashMap<>();
+
+            Map<String, MethodData> captureBoundaries = methodsByDescriptor(
+                    context.anchored(FeatureCatalog.SEED_PHOTO_CAPTURE));
+            captureBoundaries.values().removeIf(method ->
+                    !DiscoveryRules.CUSTOM_CAMERA_X_ACTIVITY.equals(method.getClassName())
+                            || !DiscoveryRules.shape(
+                                    method,
+                                    "void",
+                                    false,
+                                    DiscoveryRules.BITMAP,
+                                    "java.lang.String",
+                                    "int")
+                            || !DiscoveryRules.invokes(method, invoked ->
+                                    "android.widget.ImageView".equals(invoked.getClassName())
+                                            && "setImageBitmap".equals(
+                                                    invoked.getMethodName())
+                                            && DiscoveryRules.shape(
+                                                    invoked,
+                                                    "void",
+                                                    false,
+                                                    DiscoveryRules.BITMAP)));
+            if (captureBoundaries.size() == 1) {
+                methods.put(
+                        "camera_capture",
+                        ResolvedMethod.from(captureBoundaries.values().iterator().next()));
+            }
+
+            List<MethodData> resultBoundaries = namedShape(
+                    context.methodsInClass(DiscoveryRules.MESSAGE_API_IMPL),
+                    "parsePhotoUrlFromIntent_CustomCameraActivity",
+                    "java.lang.String",
+                    false,
+                    "android.content.Intent");
+            if (resultBoundaries.size() == 1) {
+                methods.put("camera_result", ResolvedMethod.from(resultBoundaries.get(0)));
+            }
+
+            Map<String, MethodData> uploadBoundaries = methodsByDescriptor(
+                    context.anchored(FeatureCatalog.SEED_PHOTO_UPLOAD));
+            uploadBoundaries.values().removeIf(method ->
+                    !DiscoveryRules.shape(
+                            method,
+                            "void",
+                            false,
+                            "java.lang.String",
+                            "boolean")
+                            || !method.getClassName().startsWith(
+                                    DiscoveryRules.ATTENDANCE_PACKAGE_PREFIX)
+                            || !DiscoveryRules.invokes(method, invoked ->
+                                    DiscoveryRules.ATTENDANCE_SERVICE.equals(
+                                            invoked.getClassName())
+                                            && "getService".equals(invoked.getMethodName())
+                                            && DiscoveryRules.shape(
+                                                    invoked,
+                                                    DiscoveryRules.ATTENDANCE_SERVICE,
+                                                    true)));
+            if (uploadBoundaries.size() == 1) {
+                methods.put(
+                        "upload_path",
+                        ResolvedMethod.from(uploadBoundaries.values().iterator().next()));
+            }
+
             Map<String, MethodData> candidates = methodsByDescriptor(
                     context.anchored(FeatureCatalog.SEED_PHOTO));
             for (MethodData method : context.methodsMatching(
                     MethodMatcher.create()
                             .returnType(DiscoveryRules.BITMAP)
                             .paramTypes(DiscoveryRules.BITMAP, null)
-                            .modifiers(Modifier.STATIC)
-                            .addInvoke(
-                                    "Landroid/graphics/BitmapFactory;"
-                                            + "->decodeFile(Ljava/lang/String;)"
-                                            + "Landroid/graphics/Bitmap;"))) {
+                            .modifiers(Modifier.STATIC))) {
                 candidates.put(method.getDescriptor(), method);
             }
+            List<MethodData> verifiedPipelines = new ArrayList<>();
+            int creators = 0;
+            int booleans = 0;
+            boolean bitmapDecoder = false;
+            boolean widthAndHeight = false;
             for (MethodData method : candidates.values()) {
                 if (!DiscoveryRules.shape(
                         method,
@@ -367,16 +434,11 @@ final class FeatureResolvers {
                         null)) {
                     continue;
                 }
-                if (!DiscoveryRules.invokes(method, invoked ->
+                boolean candidateBitmapDecoder = DiscoveryRules.invokes(method, invoked ->
                         "android.graphics.BitmapFactory".equals(invoked.getClassName())
-                                && "decodeFile".equals(invoked.getMethodName())
-                                && DiscoveryRules.shape(
-                                        invoked,
-                                        DiscoveryRules.BITMAP,
-                                        true,
-                                        "java.lang.String"))) {
-                    continue;
-                }
+                                && invoked.getMethodName().startsWith("decode")
+                                && DiscoveryRules.BITMAP.equals(
+                                        invoked.getReturnTypeName()));
                 boolean width = DiscoveryRules.invokes(method, invoked ->
                         "android.graphics.Bitmap".equals(invoked.getClassName())
                                 && "getWidth".equals(invoked.getMethodName())
@@ -385,7 +447,7 @@ final class FeatureResolvers {
                         "android.graphics.Bitmap".equals(invoked.getClassName())
                                 && "getHeight".equals(invoked.getMethodName())
                                 && DiscoveryRules.shape(invoked, "int", false));
-                if (!width || !height || method.getParamTypes().size() != 2) {
+                if (method.getParamTypes().size() != 2) {
                     continue;
                 }
                 ClassData parameters = method.getParamTypes().get(1);
@@ -395,31 +457,184 @@ final class FeatureResolvers {
                         || DiscoveryRules.countFieldTypes(parameters, "int") < 3) {
                     continue;
                 }
-                results.add(feature(
-                        id(),
-                        Map.of("pipeline", ResolvedMethod.from(method)),
-                        List.of(
-                                "semantic strings or structural decodeFile caller",
-                                "signature=Bitmap(Bitmap, object), static",
-                                "calls=BitmapFactory.decodeFile + Bitmap width/height",
-                                "parameter fields=Bitmap + String + >=3 int")));
+                creators = DiscoveryRules.countFieldTypes(
+                        parameters, "android.os.Parcelable$Creator");
+                booleans = DiscoveryRules.countFieldTypes(parameters, "boolean");
+                bitmapDecoder = candidateBitmapDecoder;
+                widthAndHeight = width && height;
+                verifiedPipelines.add(method);
             }
-            return deduplicate(results);
+            if (verifiedPipelines.size() == 1) {
+                methods.put("pipeline", ResolvedMethod.from(verifiedPipelines.get(0)));
+            }
+
+            if (methods.isEmpty()) {
+                return List.of();
+            }
+            try {
+                methods.put(
+                        "platform_camera_start_2",
+                        ResolvedMethod.from(Activity.class.getDeclaredMethod(
+                                "startActivityForResult", Intent.class, int.class)));
+                methods.put(
+                        "platform_camera_start_3",
+                        ResolvedMethod.from(Activity.class.getDeclaredMethod(
+                                "startActivityForResult",
+                                Intent.class,
+                                int.class,
+                                Bundle.class)));
+                methods.put(
+                        "platform_activity_result",
+                        ResolvedMethod.from(Activity.class.getDeclaredMethod(
+                                "onActivityResult", int.class, int.class, Intent.class)));
+                methods.put(
+                        "platform_activity_resume",
+                        ResolvedMethod.from(Activity.class.getDeclaredMethod("onResume")));
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                return List.of();
+            }
+            return List.of(feature(
+                    id(),
+                    methods,
+                    List.of(
+                            "generic CameraX completion=semantic capture/display strings"
+                                    + " + Bitmap/String/int signature + preview call",
+                            "generic camera result=stable MsgApiImpl result parser",
+                            "watermark pipeline candidates=" + verifiedPipelines.size()
+                                    + ", bitmapDecoder=" + bitmapDecoder
+                                    + ", widthAndHeight=" + widthAndHeight,
+                            "pipeline parameter fields: Parcelable.Creator=" + creators
+                                    + ", boolean=" + booleans,
+                            "native attendance upload candidates=" + uploadBoundaries.size(),
+                            "H5 chooser route=platform camera Intent + activity result/resume",
+                            "each photo route is retained only when uniquely verified")));
         }
 
         @Override
         public boolean validate(ResolvedFeature feature, ClassLoader classLoader) {
             try {
-                if (!roles(feature, "pipeline")) {
+                if (feature.methods().isEmpty()) {
                     return false;
                 }
-                Method method = feature.method("pipeline").load(classLoader);
-                return DiscoveryRules.reflectionShape(
-                        method,
-                        DiscoveryRules.BITMAP,
-                        true,
-                        DiscoveryRules.BITMAP,
-                        null);
+                boolean targetRoute = false;
+                boolean cameraStartTwo = false;
+                boolean cameraStartThree = false;
+                boolean activityResult = false;
+                boolean activityResume = false;
+                for (Map.Entry<String, ResolvedMethod> entry
+                        : feature.methods().entrySet()) {
+                    Method method = entry.getValue().load(classLoader);
+                    String role = entry.getKey();
+                    if ("camera_capture".equals(role)) {
+                        targetRoute = true;
+                        if (!DiscoveryRules.CUSTOM_CAMERA_X_ACTIVITY.equals(
+                                    method.getDeclaringClass().getTypeName())
+                                || !DiscoveryRules.reflectionShape(
+                                        method,
+                                        "void",
+                                        false,
+                                        DiscoveryRules.BITMAP,
+                                        "java.lang.String",
+                                        "int")) {
+                            return false;
+                        }
+                    } else if ("camera_result".equals(role)) {
+                        targetRoute = true;
+                        if (!DiscoveryRules.MESSAGE_API_IMPL.equals(
+                                    method.getDeclaringClass().getTypeName())
+                                || !"parsePhotoUrlFromIntent_CustomCameraActivity".equals(
+                                        method.getName())
+                                || !DiscoveryRules.reflectionShape(
+                                        method,
+                                        "java.lang.String",
+                                        false,
+                                        "android.content.Intent")) {
+                            return false;
+                        }
+                    } else if ("upload_path".equals(role)) {
+                        targetRoute = true;
+                        if (!method.getDeclaringClass().getTypeName().startsWith(
+                                    DiscoveryRules.ATTENDANCE_PACKAGE_PREFIX)
+                                || !DiscoveryRules.reflectionShape(
+                                        method,
+                                        "void",
+                                        false,
+                                        "java.lang.String",
+                                        "boolean")) {
+                            return false;
+                        }
+                    } else if ("pipeline".equals(role)) {
+                        targetRoute = true;
+                        if (!DiscoveryRules.reflectionShape(
+                                    method,
+                                    DiscoveryRules.BITMAP,
+                                    true,
+                                    DiscoveryRules.BITMAP,
+                                    null)) {
+                            return false;
+                        }
+                        Class<?> parameters = method.getParameterTypes()[1];
+                        if (DiscoveryRules.countFieldTypes(
+                                        parameters, DiscoveryRules.BITMAP) < 1
+                                || DiscoveryRules.countFieldTypes(
+                                    parameters, "java.lang.String") < 1
+                                || DiscoveryRules.countFieldTypes(parameters, "int") < 3) {
+                            return false;
+                        }
+                    } else if ("platform_camera_start_2".equals(role)) {
+                        cameraStartTwo = Activity.class.equals(method.getDeclaringClass())
+                                && "startActivityForResult".equals(method.getName())
+                                && DiscoveryRules.reflectionShape(
+                                        method,
+                                        "void",
+                                        false,
+                                        "android.content.Intent",
+                                        "int");
+                        if (!cameraStartTwo) {
+                            return false;
+                        }
+                    } else if ("platform_camera_start_3".equals(role)) {
+                        cameraStartThree = Activity.class.equals(method.getDeclaringClass())
+                                && "startActivityForResult".equals(method.getName())
+                                && DiscoveryRules.reflectionShape(
+                                        method,
+                                        "void",
+                                        false,
+                                        "android.content.Intent",
+                                        "int",
+                                        "android.os.Bundle");
+                        if (!cameraStartThree) {
+                            return false;
+                        }
+                    } else if ("platform_activity_result".equals(role)) {
+                        activityResult = Activity.class.equals(method.getDeclaringClass())
+                                && "onActivityResult".equals(method.getName())
+                                && DiscoveryRules.reflectionShape(
+                                        method,
+                                        "void",
+                                        false,
+                                        "int",
+                                        "int",
+                                        "android.content.Intent");
+                        if (!activityResult) {
+                            return false;
+                        }
+                    } else if ("platform_activity_resume".equals(role)) {
+                        activityResume = Activity.class.equals(method.getDeclaringClass())
+                                && "onResume".equals(method.getName())
+                                && DiscoveryRules.reflectionShape(method, "void", false);
+                        if (!activityResume) {
+                            return false;
+                        }
+                    } else {
+                        return false;
+                    }
+                }
+                return targetRoute
+                        && cameraStartTwo
+                        && cameraStartThree
+                        && activityResult
+                        && activityResume;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
                 return false;
             }
@@ -469,7 +684,7 @@ final class FeatureResolvers {
                                     "call chain=orchestrator -> primary -> ConversationService.SendAck",
                                     "enterprise capability -> runtime model capability",
                                     "3 stable native ACK boundaries",
-                                    "owner hierarchy=Handler.Callback, >=300 methods, >=20 fields")));
+                                    "runtime validation=exact loaded signatures and stable ACK owners")));
                 }
             }
             return deduplicate(results);
@@ -519,10 +734,7 @@ final class FeatureResolvers {
                         && DiscoveryRules.reflectionShape(
                                 apiCapability, "boolean", false)
                         && DiscoveryRules.reflectionShape(
-                                modelCapability, "boolean", true)
-                        && DiscoveryRules.hasInterface(owner, "android.os.Handler.Callback")
-                        && owner.getDeclaredMethods().length >= 300
-                        && owner.getDeclaredFields().length >= 20;
+                                modelCapability, "boolean", true);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
                 return false;
             }
@@ -549,14 +761,15 @@ final class FeatureResolvers {
                             "instance_predicate", ResolvedMethod.from(chain.instancePredicate));
                     methods.put(
                             "model_flag_getter", ResolvedMethod.from(chain.modelFlagGetter));
+                    methods.put("badge_model_getter", ResolvedMethod.from(binder.getter));
                     methods.put("badge_binder", ResolvedMethod.from(binder.binder));
                     results.add(feature(
                             id(),
                             methods,
                             List.of(
                                     "call chain=receipt orchestrator -> Message predicate -> protobuf predicate",
-                                    "field=protobuf Message int flag",
-                                    "class structure=1..5 fields, 8..40 methods, superclass + interface",
+                                    "protobuf predicate + int predicate call structure",
+                                    "runtime validation=exact loaded methods and stable view/model relation",
                                     "instance predicate=()boolean, invokes protobuf/int predicates",
                                     "model revoke-flag getter derived from the instance call chain",
                                     "visible badge binder derived from stable view getter + model calls")));
@@ -574,6 +787,7 @@ final class FeatureResolvers {
                         "protobuf_predicate",
                         "instance_predicate",
                         "model_flag_getter",
+                        "badge_model_getter",
                         "badge_binder")) {
                     return false;
                 }
@@ -581,25 +795,10 @@ final class FeatureResolvers {
                 Method protobuf = feature.method("protobuf_predicate").load(classLoader);
                 Method instance = feature.method("instance_predicate").load(classLoader);
                 Method modelFlag = feature.method("model_flag_getter").load(classLoader);
+                Method modelGetter = feature.method("badge_model_getter").load(classLoader);
                 Method binder = feature.method("badge_binder").load(classLoader);
                 Class<?> owner = message.getDeclaringClass();
-                Class<?> view = Class.forName(
-                        DiscoveryRules.MESSAGE_ITEM_VIEW, false, classLoader);
-                boolean binderModelMatches = false;
-                if (binder.getDeclaringClass().equals(view)
-                        && binder.getReturnType() == void.class
-                        && binder.getParameterCount() == 2) {
-                    for (Method method : view.getDeclaredMethods()) {
-                        if ("getMessageItem".equals(method.getName())
-                                && method.getParameterCount() == 0
-                                && method.getReturnType().equals(
-                                        binder.getParameterTypes()[1])
-                                && owner.isAssignableFrom(method.getReturnType())) {
-                            binderModelMatches = true;
-                            break;
-                        }
-                    }
-                }
+                Class<?> view = modelGetter.getDeclaringClass();
                 return owner.equals(protobuf.getDeclaringClass())
                         && owner.equals(instance.getDeclaringClass())
                         && DiscoveryRules.reflectionShape(
@@ -609,13 +808,18 @@ final class FeatureResolvers {
                         && DiscoveryRules.reflectionShape(instance, "boolean", false)
                         && DiscoveryRules.reflectionShape(modelFlag, "int", false)
                         && modelFlag.getDeclaringClass().isAssignableFrom(owner)
-                        && owner.getSuperclass() != null
-                        && owner.getInterfaces().length >= 1
-                        && owner.getDeclaredFields().length >= 1
-                        && owner.getDeclaredFields().length <= 5
-                        && owner.getDeclaredMethods().length >= 8
-                        && owner.getDeclaredMethods().length <= 40
-                        && binderModelMatches;
+                        && DiscoveryRules.MESSAGE_ITEM_VIEW.equals(view.getTypeName())
+                        && "getMessageItem".equals(modelGetter.getName())
+                        && DiscoveryRules.reflectionShape(
+                                modelGetter, modelGetter.getReturnType().getTypeName(), false)
+                        && binder.getDeclaringClass().equals(view)
+                        && DiscoveryRules.reflectionShape(
+                                binder,
+                                "void",
+                                false,
+                                null,
+                                modelGetter.getReturnType().getTypeName())
+                        && owner.isAssignableFrom(modelGetter.getReturnType());
             } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
                 return false;
             }
@@ -623,8 +827,6 @@ final class FeatureResolvers {
     }
 
     private static final class VoiceForwardResolver implements FeatureResolver {
-        private static final List<Number> VOICE_CONSTANTS = List.of(13, 36, 147, 154);
-
         @Override
         public String id() {
             return FeatureCatalog.VOICE_FORWARD;
@@ -643,17 +845,6 @@ final class FeatureResolvers {
                         continue;
                     }
                     String voiceClassName = getter.getReturnTypeName();
-                    ClassData voiceClass = getter.getReturnType();
-                    if (voiceClass == null
-                            || voiceClass.getSuperClass() == null
-                            || voiceClass.getFieldCount() < 60
-                            || voiceClass.getFieldCount() > 160
-                            || voiceClass.getMethodCount() < 500
-                            || voiceClass.getMethodCount() > 900
-                            || !DiscoveryRules.hasInterface(
-                                    voiceClass, DiscoveryRules.MESSAGE_OBSERVER)) {
-                        continue;
-                    }
 
                     boolean semanticBinder = false;
                     for (MethodData viewMethod : viewMethods) {
@@ -673,8 +864,10 @@ final class FeatureResolvers {
                     }
 
                     List<MethodData> structural = new ArrayList<>();
-                    for (MethodData method : voiceClass.getMethods()) {
+                    for (MethodData method : returnTypeMethods(
+                            context, getter, anti.instancePredicate)) {
                         if (!DiscoveryRules.shape(method, "boolean", false)
+                                || !Modifier.isFinal(method.getModifiers())
                                 || !DiscoveryRules.invokesDescriptor(
                                         method, anti.instancePredicate.getDescriptor())
                                 || !DiscoveryRules.usesIntField(method)
@@ -691,21 +884,22 @@ final class FeatureResolvers {
                         structural.add(method);
                     }
 
-                    for (MethodData method : context.filterUsingNumbers(
-                            structural, VOICE_CONSTANTS)) {
+                    for (MethodData method : structural) {
                         Map<String, ResolvedMethod> methods = new LinkedHashMap<>();
                         methods.put("forward_check", ResolvedMethod.from(method));
                         methods.put(
                                 "revoke_state_dependency",
                                 ResolvedMethod.from(anti.instancePredicate));
+                        methods.put("message_item_getter", ResolvedMethod.from(getter));
                         results.add(feature(
                                 id(),
                                 methods,
                                 List.of(
                                         "stable view getter/binder -> message model",
                                         "call chain=forward check -> revoke-state predicate",
-                                        "numbers=13,36,147,154",
-                                        "fields=int content type; class=IMessageObserver, 60..160 fields, 500..900 methods")));
+                                        "final boolean method + two stable name-card capability calls"
+                                                + " + int content field",
+                                        "runtime validation=exact loaded getter/model/dependency relation")));
                     }
                 }
             }
@@ -715,34 +909,26 @@ final class FeatureResolvers {
         @Override
         public boolean validate(ResolvedFeature feature, ClassLoader classLoader) {
             try {
-                if (!roles(feature, "forward_check", "revoke_state_dependency")) {
+                if (!roles(
+                        feature,
+                        "forward_check",
+                        "revoke_state_dependency",
+                        "message_item_getter")) {
                     return false;
                 }
                 Method forward = feature.method("forward_check").load(classLoader);
                 Method revoke = feature.method("revoke_state_dependency").load(classLoader);
+                Method getter = feature.method("message_item_getter").load(classLoader);
                 Class<?> owner = forward.getDeclaringClass();
-                Class<?> view = Class.forName(
-                        DiscoveryRules.MESSAGE_ITEM_VIEW, false, classLoader);
-                boolean getterMatches = false;
-                for (Method method : view.getDeclaredMethods()) {
-                    if ("getMessageItem".equals(method.getName())
-                            && method.getParameterCount() == 0
-                            && owner.equals(method.getReturnType())) {
-                        getterMatches = true;
-                        break;
-                    }
-                }
-                return getterMatches
+                return DiscoveryRules.MESSAGE_ITEM_VIEW.equals(
+                                    getter.getDeclaringClass().getTypeName())
+                        && "getMessageItem".equals(getter.getName())
+                        && DiscoveryRules.reflectionShape(
+                                getter, owner.getTypeName(), false)
                         && DiscoveryRules.reflectionShape(forward, "boolean", false)
+                        && Modifier.isFinal(forward.getModifiers())
                         && DiscoveryRules.reflectionShape(revoke, "boolean", false)
-                        && revoke.getDeclaringClass().isAssignableFrom(owner)
-                        && DiscoveryRules.hasInterface(owner, DiscoveryRules.MESSAGE_OBSERVER)
-                        && owner.getDeclaredFields().length >= 60
-                        && owner.getDeclaredFields().length <= 160
-                        && owner.getDeclaredMethods().length >= 500
-                        && owner.getDeclaredMethods().length <= 900
-                        && DiscoveryRules.hasMethodNamedInHierarchy(
-                                owner, "getContentType", int.class);
+                        && revoke.getDeclaringClass().isAssignableFrom(owner);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
                 return false;
             }
@@ -752,26 +938,11 @@ final class FeatureResolvers {
     private static List<ReceiptChain> receiptChains(DiscoveryContext context) {
         Map<String, MethodData> primaryCandidates = methodsByDescriptor(
                 context.anchored(FeatureCatalog.SEED_RECEIPT_PRIMARY));
-        for (MethodData ack : context.methodsInClass(DiscoveryRules.CONVERSATION_SERVICE)) {
-            if (!"SendAck".equals(ack.getMethodName())
-                    || !DiscoveryRules.shape(
-                            ack, "void", false, DiscoveryRules.MESSAGE)) {
-                continue;
-            }
-            for (MethodData caller : ack.getCallers()) {
-                primaryCandidates.put(caller.getDescriptor(), caller);
-            }
-        }
 
         List<MethodData> primaryMethods = new ArrayList<>();
         for (MethodData primary : primaryCandidates.values()) {
-            ClassData owner = primary.getDeclaredClass();
             if (!DiscoveryRules.shape(
-                    primary, "boolean", false, DiscoveryRules.MESSAGE)
-                    || owner == null
-                    || owner.getMethodCount() < 300
-                    || owner.getFieldCount() < 20
-                    || !DiscoveryRules.hasInterface(owner, "android.os.Handler.Callback")) {
+                    primary, "boolean", false, DiscoveryRules.MESSAGE)) {
                 continue;
             }
             MethodData ack = DiscoveryRules.firstInvoke(primary, invoked ->
@@ -786,11 +957,6 @@ final class FeatureResolvers {
 
         Map<String, MethodData> orchestratorCandidates = methodsByDescriptor(
                 context.anchored(FeatureCatalog.SEED_RECEIPT_ORCHESTRATOR));
-        for (MethodData primary : primaryMethods) {
-            for (MethodData caller : primary.getCallers()) {
-                orchestratorCandidates.put(caller.getDescriptor(), caller);
-            }
-        }
 
         List<ReceiptChain> chains = new ArrayList<>();
         for (MethodData orchestrator : orchestratorCandidates.values()) {
@@ -883,37 +1049,29 @@ final class FeatureResolvers {
                                                 false))) {
                     continue;
                 }
-                ClassData owner = messagePredicate.getDeclaredClass();
-                if (owner == null
-                        || owner.getSuperClass() == null
-                        || owner.getInterfaceCount() < 1
-                        || owner.getFieldCount() < 1
-                        || owner.getFieldCount() > 5
-                        || owner.getMethodCount() < 8
-                        || owner.getMethodCount() > 40) {
+                Map<String, MethodData> protobufCandidates = new LinkedHashMap<>();
+                for (MethodData invoked : messagePredicate.getInvokes()) {
+                    if (messagePredicate.getClassName().equals(invoked.getClassName())
+                            && DiscoveryRules.shape(
+                                    invoked,
+                                    "boolean",
+                                    true,
+                                    DiscoveryRules.PB_MESSAGE)
+                            && DiscoveryRules.invokes(invoked, nested ->
+                                    messagePredicate.getClassName().equals(
+                                            nested.getClassName())
+                                            && DiscoveryRules.shape(
+                                                    nested, "boolean", true, "int"))) {
+                        protobufCandidates.put(invoked.getDescriptor(), invoked);
+                    }
+                }
+                if (protobufCandidates.size() != 1) {
                     continue;
                 }
-                MethodData protobuf = DiscoveryRules.firstInvoke(
-                        messagePredicate,
-                        invoked -> messagePredicate.getClassName().equals(invoked.getClassName())
-                                && DiscoveryRules.shape(
-                                        invoked,
-                                        "boolean",
-                                        true,
-                                        DiscoveryRules.PB_MESSAGE)
-                                && DiscoveryRules.usesField(
-                                        invoked, DiscoveryRules.PB_MESSAGE, "int")
-                                && DiscoveryRules.invokes(invoked, nested ->
-                                        messagePredicate.getClassName().equals(
-                                                nested.getClassName())
-                                                && DiscoveryRules.shape(
-                                                        nested, "boolean", true, "int")));
-                if (protobuf == null) {
-                    continue;
-                }
+                MethodData protobuf = protobufCandidates.values().iterator().next();
 
                 List<MethodData> structuralInstances = new ArrayList<>();
-                for (MethodData candidate : owner.getMethods()) {
+                for (MethodData candidate : ownerMethods(context, messagePredicate)) {
                     if (!DiscoveryRules.shape(candidate, "boolean", false)
                             || !DiscoveryRules.invokesDescriptor(
                                     candidate, protobuf.getDescriptor())
@@ -932,8 +1090,7 @@ final class FeatureResolvers {
                     }
                     structuralInstances.add(candidate);
                 }
-                for (MethodData instance : context.filterUsingNumbers(
-                        structuralInstances, List.of(1))) {
+                for (MethodData instance : structuralInstances) {
                     Map<String, MethodData> modelFlagGetters = new LinkedHashMap<>();
                     for (MethodData invoked : instance.getInvokes()) {
                         if (DiscoveryRules.shape(invoked, "int", false)) {
@@ -959,6 +1116,60 @@ final class FeatureResolvers {
                     chain);
         }
         return new ArrayList<>(unique.values());
+    }
+
+    private static List<MethodData> ownerMethods(
+            DiscoveryContext context,
+            MethodData anchor) {
+        Map<String, MethodData> methods = methodsByDescriptor(
+                context.methodsInClass(anchor.getClassName()));
+        try {
+            for (MethodData method : anchor.getDeclaredClass().getMethods()) {
+                if (anchor.getClassName().equals(method.getClassName())) {
+                    methods.put(method.getDescriptor(), method);
+                }
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // The direct DexKit class query above remains authoritative.
+        }
+        try {
+            for (MethodData caller : anchor.getCallers()) {
+                if (anchor.getClassName().equals(caller.getClassName())) {
+                    methods.put(caller.getDescriptor(), caller);
+                }
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // Caller metadata is an optional expansion, never a requirement.
+        }
+        return new ArrayList<>(methods.values());
+    }
+
+    private static List<MethodData> returnTypeMethods(
+            DiscoveryContext context,
+            MethodData getter,
+            MethodData calledDependency) {
+        String owner = getter.getReturnTypeName();
+        Map<String, MethodData> methods = methodsByDescriptor(
+                context.methodsInClass(owner));
+        try {
+            for (MethodData method : getter.getReturnType().getMethods()) {
+                if (owner.equals(method.getClassName())) {
+                    methods.put(method.getDescriptor(), method);
+                }
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // The direct DexKit class query above remains authoritative.
+        }
+        try {
+            for (MethodData caller : calledDependency.getCallers()) {
+                if (owner.equals(caller.getClassName())) {
+                    methods.put(caller.getDescriptor(), caller);
+                }
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // Reverse callers only expand candidates; they never gate discovery.
+        }
+        return new ArrayList<>(methods.values());
     }
 
     private static ResolvedFeature feature(

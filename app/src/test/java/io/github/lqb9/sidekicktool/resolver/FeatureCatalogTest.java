@@ -28,7 +28,7 @@ public final class FeatureCatalogTest {
     @Test
     public void batchGroupsUseMultipleSemanticAnchors() {
         Map<String, java.util.Collection<String>> groups = FeatureCatalog.semanticGroups();
-        assertEquals(3, groups.size());
+        assertEquals(5, groups.size());
         for (java.util.Collection<String> strings : groups.values()) {
             assertTrue(strings.size() >= 2);
             for (String value : strings) {
@@ -60,6 +60,13 @@ public final class FeatureCatalogTest {
         ResolvedMethod resolved = ResolvedMethod.from(method);
         assertTrue(resolved.descriptor().endsWith(
                 "->transform(Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/String;"));
+    }
+
+    @Test
+    public void protobufNestedMessageUsesBinaryClassName() {
+        assertEquals(
+                "com.tencent.wework.foundation.model.pb.WwMessage$Message",
+                DiscoveryRules.PB_MESSAGE);
     }
 
     private static final class Fixture {

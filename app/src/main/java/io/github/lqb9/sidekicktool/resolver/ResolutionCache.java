@@ -4,8 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 public final class ResolutionCache {
-    private static final String FILE_NAME = "sidekick-tool.resolver.cache.v4";
-    private static final String SCHEMA = "4";
+    private static final String FILE_NAME = "sidekick-tool.resolver.cache.v10";
+    private static final String SCHEMA = "10";
 
     private final SharedPreferences preferences;
     private final String namespace;

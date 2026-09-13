@@ -2,8 +2,8 @@
 """Validate sidekick-tool semantic resolver contracts against local APK files.
 
 The validator mirrors the production resolver without storing version-specific
-or obfuscated names. It uses semantic strings, signatures, call chains, numeric
-constants, fields and class hierarchy. APKs and reports stay outside git.
+or obfuscated names. It uses semantic strings, signatures, call chains, fields
+and class hierarchy. APKs and reports stay outside git.
 """
 
 from __future__ import annotations
@@ -37,6 +37,12 @@ NAME_CARD_API = "Lcom/tencent/wework/namecard/api/INameCard;"
 TOP_BAR_VIEW = "Lcom/tencent/wework/common/views/TopBarView;"
 MAIN_ACTIVITY = "Lcom/tencent/wework/launch/WwMainActivity;"
 ENTERPRISE_API = "Lcom/tencent/wework/enterprisemgr/EnterpriseMgrApiImpl;"
+ATTENDANCE_SERVICE = "Lcom/tencent/wework/foundation/logic/AttendanceService;"
+ATTENDANCE_PACKAGE_PREFIX = "Lcom/tencent/wework/enterprise/attendance/"
+CUSTOM_CAMERA_X_ACTIVITY = (
+    "Lcom/tencent/wework/msg/controller/camerax/CustomCameraXActivity;"
+)
+MESSAGE_API_IMPL = "Lcom/tencent/wework/msg/temp/MsgApiImpl;"
 FOUNDATION_APPLICATION = "Lcom/tencent/wework/foundation/logic/Application;"
 WEWORK_SERVICE = "Lcom/tencent/wework/foundation/impl/WeworkServiceImpl;"
 TENCENT_LOCATION_MANAGER = (
@@ -52,6 +58,9 @@ BASE_TARGET_CLASSES = {
     TOP_BAR_VIEW,
     MAIN_ACTIVITY,
     ENTERPRISE_API,
+    ATTENDANCE_SERVICE,
+    CUSTOM_CAMERA_X_ACTIVITY,
+    MESSAGE_API_IMPL,
     FOUNDATION_APPLICATION,
     WEWORK_SERVICE,
     TENCENT_LOCATION_MANAGER,
@@ -59,6 +68,8 @@ BASE_TARGET_CLASSES = {
 
 SEMANTIC_GROUPS = {
     "photo": {"CameraPostWaterMarkHelper", "6909e854:unknown"},
+    "photo_upload": {"doUploadFace,vid:", ",forceAdd:"},
+    "photo_capture": {"Photo captured: ", "Photo displayed: "},
     "receipt_primary": {
         "doSendReceiptionAck",
         "doSendReceiptionAck invalide msg",
@@ -69,9 +80,6 @@ SEMANTIC_GROUPS = {
         "isExpired",
     },
 }
-VOICE_NUMBERS = {13, 36, 147, 154}
-
-
 @dataclass(frozen=True)
 class MethodRecord:
     descriptor: str
@@ -279,6 +287,16 @@ def scan_first_pass(apk: APK) -> tuple[dict[str, MethodRecord], dict[str, ClassR
             if is_target:
                 classes[owner] = class_record(class_def)
             if not dex_has_anchor and not is_target:
+                for method in class_def.get_methods():
+                    parameters, returns = split_prototype(method.get_descriptor())
+                    if (
+                        returns == BITMAP
+                        and len(parameters) == 2
+                        and parameters[0] == BITMAP
+                        and "static" in method.get_access_flags_string().split()
+                    ):
+                        record = method_record(owner, method)
+                        methods[record.descriptor] = record
                 continue
             for method in class_def.get_methods():
                 parameters, returns = split_prototype(method.get_descriptor())
@@ -298,7 +316,7 @@ def target_class_names(first_methods: Iterable[MethodRecord]) -> set[str]:
     methods = tuple(first_methods)
     targets = set(BASE_TARGET_CLASSES)
     for method in methods:
-        if SEMANTIC_GROUPS["photo"].issubset(method.strings) and len(method.parameters) == 2:
+        if shape(method, BITMAP, (BITMAP, None), True):
             parameter = method.parameters[1]
             if parameter.startswith("L"):
                 targets.add(parameter)
@@ -493,13 +511,9 @@ def receipt_chains(
 ) -> list[dict[str, str]]:
     primary_candidates: list[tuple[MethodRecord, str]] = []
     for method in methods.values():
-        owner = classes.get(method.owner)
         if (
             not shape(method, "Z", (MESSAGE,), False)
-            or owner is None
-            or owner.method_count < 300
-            or owner.field_count < 20
-            or "Landroid/os/Handler$Callback;" not in owner.interfaces
+            or not SEMANTIC_GROUPS["receipt_primary"].issubset(method.strings)
         ):
             continue
         ack_calls = [
@@ -518,7 +532,12 @@ def receipt_chains(
 
     results: list[dict[str, str]] = []
     for orchestrator in methods.values():
-        if not shape(orchestrator, "Z", (MESSAGE,), False):
+        if (
+            not shape(orchestrator, "Z", (MESSAGE,), False)
+            or not SEMANTIC_GROUPS["receipt_orchestrator"].issubset(
+                orchestrator.strings
+            )
+        ):
             continue
         for primary, ack in primary_candidates:
             if (
@@ -595,11 +614,11 @@ def expanded_receipt_candidates(
     return unique_candidates(results)
 
 
-def message_binders(methods: dict[str, MethodRecord]) -> list[str]:
+def message_binders(methods: dict[str, MethodRecord]) -> list[dict[str, str]]:
     view_methods = [
         method for method in methods.values() if method.owner == MESSAGE_ITEM_VIEW
     ]
-    results: set[str] = set()
+    results: dict[str, dict[str, str]] = {}
     for getter in view_methods:
         if getter.name != "getMessageItem" or getter.parameters or getter.returns == "V":
             continue
@@ -615,8 +634,11 @@ def message_binders(methods: dict[str, MethodRecord]) -> list[str]:
                     continue
                 model_calls += call_owner == model
             if model_calls >= 2:
-                results.add(candidate.descriptor)
-    return sorted(results)
+                results[candidate.descriptor] = {
+                    "badge_model_getter": getter.descriptor,
+                    "badge_binder": candidate.descriptor,
+                }
+    return [results[key] for key in sorted(results)]
 
 
 def anti_chains(
@@ -631,15 +653,6 @@ def anti_chains(
             message_predicate = call_record(call, methods)
             if message_predicate is None or not shape(
                 message_predicate, "Z", (MESSAGE,), True
-            ):
-                continue
-            owner = classes.get(message_predicate.owner)
-            if (
-                owner is None
-                or not owner.superclass
-                or not owner.interfaces
-                or not 1 <= owner.field_count <= 5
-                or not 8 <= owner.method_count <= 40
             ):
                 continue
             if not any(
@@ -659,7 +672,6 @@ def anti_chains(
                     protobuf is None
                     or protobuf.owner != message_predicate.owner
                     or not shape(protobuf, "Z", (PB_MESSAGE,), True)
-                    or (PB_MESSAGE, "I") not in protobuf.fields
                     or not any(
                         reference_shape(
                             child,
@@ -677,7 +689,6 @@ def anti_chains(
                         instance.owner != protobuf.owner
                         or not shape(instance, "Z", (), False)
                         or protobuf.descriptor not in instance.calls
-                        or 1 not in instance.numbers
                     ):
                         continue
                     pb_calls = sum(
@@ -724,7 +735,7 @@ def anti_chains(
     if len(binders) != 1:
         return []
     return unique_candidates(
-        {**candidate, "badge_binder": binders[0]}
+        {**candidate, **binders[0]}
         for candidate in results
     )
 
@@ -732,44 +743,98 @@ def anti_chains(
 def photo_candidates(
     methods: dict[str, MethodRecord], classes: dict[str, ClassRecord]
 ) -> list[dict[str, str]]:
-    results: list[dict[str, str]] = []
+    candidate: dict[str, str] = {}
+
+    capture_boundaries = [
+        method
+        for method in methods.values()
+        if SEMANTIC_GROUPS["photo_capture"].issubset(method.strings)
+        and method.owner == CUSTOM_CAMERA_X_ACTIVITY
+        and shape(
+            method,
+            "V",
+            (BITMAP, "Ljava/lang/String;", "I"),
+            False,
+        )
+        and any(
+            reference_shape(
+                call,
+                "Landroid/widget/ImageView;",
+                "setImageBitmap",
+                "V",
+                (BITMAP,),
+            )
+            for call in method.calls
+        )
+    ]
+    if len(capture_boundaries) == 1:
+        candidate["camera_capture"] = capture_boundaries[0].descriptor
+
+    result_boundaries = exact_methods(
+        methods,
+        MESSAGE_API_IMPL,
+        "parsePhotoUrlFromIntent_CustomCameraActivity",
+        "Ljava/lang/String;",
+        ("Landroid/content/Intent;",),
+        False,
+    )
+    if len(result_boundaries) == 1:
+        candidate["camera_result"] = result_boundaries[0].descriptor
+
+    upload_boundaries = [
+        method
+        for method in methods.values()
+        if SEMANTIC_GROUPS["photo_upload"].issubset(method.strings)
+        and method.owner.startswith(ATTENDANCE_PACKAGE_PREFIX)
+        and shape(method, "V", ("Ljava/lang/String;", "Z"), False)
+        and any(
+            reference_shape(
+                call,
+                ATTENDANCE_SERVICE,
+                "getService",
+                ATTENDANCE_SERVICE,
+                (),
+            )
+            for call in method.calls
+        )
+    ]
+    if len(upload_boundaries) == 1:
+        candidate["upload_path"] = upload_boundaries[0].descriptor
+
+    pipelines: list[MethodRecord] = []
     for method in methods.values():
         if not shape(method, BITMAP, (BITMAP, None), True):
             continue
-        calls_decode = any(
-            reference_shape(
-                call,
-                "Landroid/graphics/BitmapFactory;",
-                "decodeFile",
-                BITMAP,
-                ("Ljava/lang/String;",),
-            )
-            for call in method.calls
-        )
-        calls_width = any(
-            reference_shape(
-                call, BITMAP, "getWidth", "I", ()
-            )
-            for call in method.calls
-        )
-        calls_height = any(
-            reference_shape(
-                call, BITMAP, "getHeight", "I", ()
-            )
-            for call in method.calls
-        )
         parameter = classes.get(method.parameters[1])
         if (
-            calls_decode
-            and calls_width
-            and calls_height
-            and parameter is not None
+            parameter is not None
             and parameter.field_types.count(BITMAP) >= 1
             and parameter.field_types.count("Ljava/lang/String;") >= 1
             and parameter.field_types.count("I") >= 3
         ):
-            results.append({"pipeline": method.descriptor})
-    return unique_candidates(results)
+            pipelines.append(method)
+    if len(pipelines) == 1:
+        candidate["pipeline"] = pipelines[0].descriptor
+
+    if candidate:
+        candidate.update(
+            {
+                "platform_camera_start_2": (
+                    "Landroid/app/Activity;->startActivityForResult"
+                    "(Landroid/content/Intent;I)V"
+                ),
+                "platform_camera_start_3": (
+                    "Landroid/app/Activity;->startActivityForResult"
+                    "(Landroid/content/Intent;ILandroid/os/Bundle;)V"
+                ),
+                "platform_activity_result": (
+                    "Landroid/app/Activity;->onActivityResult"
+                    "(IILandroid/content/Intent;)V"
+                ),
+                "platform_activity_resume": "Landroid/app/Activity;->onResume()V",
+            }
+        )
+    return [candidate] if candidate else []
 
 
 def voice_candidates(
@@ -791,19 +856,10 @@ def voice_candidates(
     for anti_candidate in anti:
         revoke_state = anti_candidate["instance_predicate"]
         for getter in getters:
-            voice_class = classes.get(getter.returns)
-            if (
-                voice_class is None
-                or not voice_class.superclass
-                or MESSAGE_OBSERVER not in voice_class.interfaces
-                or not 60 <= voice_class.field_count <= 160
-                or not 500 <= voice_class.method_count <= 900
-            ):
-                continue
             binder = any(
-                shape(method, "V", (None, voice_class.descriptor), False)
+                shape(method, "V", (None, getter.returns), False)
                 and sum(
-                    split_method_reference(call)[0] == voice_class.descriptor
+                    split_method_reference(call)[0] == getter.returns
                     for call in method.calls
                     if "->" in call and "(" in call
                 )
@@ -814,10 +870,10 @@ def voice_candidates(
                 continue
             for method in methods.values():
                 if (
-                    method.owner != voice_class.descriptor
+                    method.owner != getter.returns
                     or not shape(method, "Z", (), False)
+                    or "final" not in method.access.split()
                     or revoke_state not in method.calls
-                    or not VOICE_NUMBERS.issubset(method.numbers)
                     or not any(field_type == "I" for _, field_type in method.fields)
                     or not any(
                         reference_shape(
@@ -845,6 +901,7 @@ def voice_candidates(
                     {
                         "forward_check": method.descriptor,
                         "revoke_state_dependency": revoke_state,
+                        "message_item_getter": getter.descriptor,
                     }
                 )
     return unique_candidates(results)
@@ -947,7 +1004,6 @@ def main() -> int:
             "stable_target_boundary",
             "semantic_strings",
             "parameters_and_return",
-            "numeric_constants",
             "call_chain",
             "field_structure",
             "class_hierarchy",

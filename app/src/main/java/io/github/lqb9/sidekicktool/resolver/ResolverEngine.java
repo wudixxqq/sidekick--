@@ -111,7 +111,7 @@ public final class ResolverEngine {
         if (cached == null) {
             return null;
         }
-        if (!resolver.validate(cached, classLoader)) {
+        if (validationFailure(resolver, cached) != null) {
             cache.remove(resolver.id());
             return null;
         }
@@ -135,16 +135,37 @@ public final class ResolverEngine {
         }
 
         ResolvedFeature resolved = candidates.values().iterator().next();
-        if (!resolver.validate(resolved, classLoader)) {
+        String validationFailure = validationFailure(resolver, resolved);
+        if (validationFailure != null) {
             return ResolutionOutcome.failed(
                     resolver.id(),
                     ResolutionStatus.ERROR,
                     1,
-                    "reflection/class-hierarchy validation rejected the candidate");
+                    validationFailure);
         }
         cache.save(resolver.id(), resolved);
         return ResolutionOutcome.resolved(
                 resolver.id(), ResolutionStatus.RESOLVED_FROM_SCAN, resolved);
+    }
+
+    private String validationFailure(
+            FeatureResolver resolver,
+            ResolvedFeature feature) {
+        for (Map.Entry<String, ResolvedMethod> entry : feature.methods().entrySet()) {
+            try {
+                entry.getValue().load(classLoader);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                return "method load failed for role " + entry.getKey()
+                        + ": " + describe(error);
+            }
+        }
+        try {
+            return resolver.validate(feature, classLoader)
+                    ? null
+                    : "loaded-signature relationship validation rejected the candidate";
+        } catch (RuntimeException | LinkageError error) {
+            return "runtime validation failed: " + describe(error);
+        }
     }
 
     private static String describe(Throwable error) {

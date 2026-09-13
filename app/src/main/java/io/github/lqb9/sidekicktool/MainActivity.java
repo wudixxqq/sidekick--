@@ -5,10 +5,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -17,6 +19,7 @@ import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -42,6 +45,8 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
             "io.github.lqb9.sidekicktool.extra.DIAGNOSTIC_REPORT";
     private static final int REQUEST_EXPORT_DIAGNOSTIC = 1002;
     private static final int MAX_DIAGNOSTIC_CHARS = 256 * 1024;
+    private static final int MIN_DIAGNOSTIC_SCHEMA = 2;
+    private static final int MAX_DIAGNOSTIC_SCHEMA = 4;
     private static final String TARGET_PACKAGE = "com.tencent.wework";
     private static final String PROJECT_URL = "https://github.com/LQB9/sidekick-tool";
     private static final int TITLE_COLOR = Color.rgb(32, 38, 57);
@@ -117,6 +122,7 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
         scroll.addView(page, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT,
                 ScrollView.LayoutParams.WRAP_CONTENT));
+        applySystemBarInsets(scroll, page);
 
         TextView title = text("sidekick-tool", 30, TITLE_COLOR);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -236,13 +242,20 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
             Toast.makeText(this, R.string.diagnostic_missing, Toast.LENGTH_SHORT).show();
             return;
         }
-        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/json");
-        intent.putExtra(
-                Intent.EXTRA_TITLE,
-                "sidekick-tool-runtime-diagnostic-" + System.currentTimeMillis() + ".json");
-        startActivityForResult(intent, REQUEST_EXPORT_DIAGNOSTIC);
+        try {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            intent.putExtra(
+                    Intent.EXTRA_TITLE,
+                    "sidekick-tool-runtime-diagnostic-" + System.currentTimeMillis() + ".json");
+            startActivityForResult(intent, REQUEST_EXPORT_DIAGNOSTIC);
+        } catch (RuntimeException error) {
+            Toast.makeText(
+                    this,
+                    getString(R.string.diagnostic_export_failed, describe(error)),
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private void exportDiagnostic(Uri destination) {
@@ -267,7 +280,8 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
     private void refreshLocalState() {
         String report = LocalDataStore.latestDiagnostic(this);
         if (exportDiagnosticButton != null) {
-            exportDiagnosticButton.setEnabled(report != null);
+            exportDiagnosticButton.setEnabled(true);
+            exportDiagnosticButton.setAlpha(report == null ? 0.72f : 1f);
         }
         if (report == null) {
             diagnosticStatus = getString(R.string.diagnostic_missing);
@@ -288,7 +302,8 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
                     json.optLong("targetVersionCode", -1),
                     actual,
                     expected,
-                    disabledFeatures);
+                    disabledFeatures,
+                    json.optString("moduleVersion", "?"));
         } catch (Exception error) {
             diagnosticStatus = getString(R.string.diagnostic_invalid);
         }
@@ -307,7 +322,7 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
             }
             JSONObject json = new JSONObject(report);
             int schema = json.optInt("schema");
-            if ((schema != 2 && schema != 3)
+            if ((schema < MIN_DIAGNOSTIC_SCHEMA || schema > MAX_DIAGNOSTIC_SCHEMA)
                     || !TARGET_PACKAGE.equals(json.optString("targetPackage"))) {
                 return false;
             }
@@ -341,6 +356,43 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
                 BuildConfig.VERSION_NAME,
                 frameworkStatus,
                 diagnosticStatus));
+    }
+
+    private void applySystemBarInsets(ScrollView scroll, LinearLayout page) {
+        int horizontal = dp(20);
+        int top = dp(24);
+        int bottom = dp(24);
+        scroll.setOnApplyWindowInsetsListener((view, windowInsets) -> {
+            int insetLeft;
+            int insetTop;
+            int insetRight;
+            int insetBottom;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Insets bars = windowInsets.getInsets(WindowInsets.Type.systemBars());
+                insetLeft = bars.left;
+                insetTop = bars.top;
+                insetRight = bars.right;
+                insetBottom = bars.bottom;
+            } else {
+                insetLeft = windowInsets.getSystemWindowInsetLeft();
+                insetTop = windowInsets.getSystemWindowInsetTop();
+                insetRight = windowInsets.getSystemWindowInsetRight();
+                insetBottom = windowInsets.getSystemWindowInsetBottom();
+            }
+            page.setPadding(
+                    horizontal + insetLeft,
+                    top + insetTop,
+                    horizontal + insetRight,
+                    bottom + insetBottom);
+            return windowInsets;
+        });
+        scroll.post(scroll::requestApplyInsets);
+    }
+
+    private static String describe(Throwable error) {
+        String message = error.getMessage();
+        return error.getClass().getSimpleName()
+                + (message == null || message.isBlank() ? "" : ": " + message);
     }
 
     private void openProject() {

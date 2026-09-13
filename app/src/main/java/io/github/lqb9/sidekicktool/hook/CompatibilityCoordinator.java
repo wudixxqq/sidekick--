@@ -107,6 +107,7 @@ final class CompatibilityCoordinator {
             if (identity != null) {
                 try {
                     String report = RuntimeDiagnosticReport.create(
+                            context,
                             identity,
                             duration,
                             outcomes,
@@ -231,6 +232,9 @@ final class CompatibilityCoordinator {
         }
         if (FeatureCatalog.TABLET_MODE.equals(featureId)) {
             return 2;
+        }
+        if (FeatureCatalog.PHOTO_REPLACEMENT.equals(featureId)) {
+            return 8;
         }
         return 1;
     }

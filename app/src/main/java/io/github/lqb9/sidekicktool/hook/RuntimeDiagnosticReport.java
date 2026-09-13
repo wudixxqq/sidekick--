@@ -23,6 +23,7 @@ final class RuntimeDiagnosticReport {
     }
 
     static String create(
+            Context context,
             ApkIdentity identity,
             long durationMs,
             Map<String, ResolutionOutcome> outcomes,
@@ -30,9 +31,10 @@ final class RuntimeDiagnosticReport {
             String fatalError,
             SharedPreferences preferences) throws Exception {
         JSONObject root = new JSONObject();
-        root.put("schema", 3);
+        root.put("schema", 4);
         root.put("generatedAtEpochMs", System.currentTimeMillis());
         root.put("moduleVersion", BuildConfig.VERSION_NAME);
+        root.put("moduleVersionCode", BuildConfig.VERSION_CODE);
         root.put("targetPackage", identity.packageName());
         root.put("targetVersionName", identity.versionName());
         root.put("targetVersionCode", identity.versionCode());
@@ -40,7 +42,9 @@ final class RuntimeDiagnosticReport {
         root.put("apkSourceCount", identity.sourcePaths().size());
         root.put("durationMs", durationMs);
         root.put("networkUpload", false);
-        root.put("configurationAtStartup", configuration(preferences));
+        root.put("configurationAtStartup", configuration(context, preferences));
+        root.put("photoReplacementRuntime", PhotoReplacementTelemetry.snapshot(
+                context, preferences));
         if (fatalError != null) {
             root.put("fatalError", fatalError);
         }
@@ -111,7 +115,28 @@ final class RuntimeDiagnosticReport {
         return root.toString(2);
     }
 
-    private static JSONObject configuration(SharedPreferences preferences) {
+    static String withLiveState(
+            String report,
+            Context context,
+            SharedPreferences preferences) {
+        if (report == null || report.isBlank()) {
+            return report;
+        }
+        try {
+            JSONObject root = new JSONObject(report);
+            root.put("transferredAtEpochMs", System.currentTimeMillis());
+            root.put("configurationAtTransfer", configuration(context, preferences));
+            root.put("photoReplacementRuntime", PhotoReplacementTelemetry.snapshot(
+                    context, preferences));
+            return root.toString(2);
+        } catch (Exception | LinkageError ignored) {
+            return report;
+        }
+    }
+
+    private static JSONObject configuration(
+            Context context,
+            SharedPreferences preferences) {
         JSONObject value = new JSONObject();
         try {
             value.put("remotePreferencesAvailable", preferences != null);
@@ -137,6 +162,12 @@ final class RuntimeDiagnosticReport {
                     preferences, FeaturePreferences.KEY_CHAT_WATERMARK, false));
             value.put("photoEnabled", enabled(
                     preferences, FeaturePreferences.KEY_REPLACE_PHOTO, false));
+            value.put("photoSelected", HookProcessStorage.hasPhoto(context));
+            value.put(
+                    "photoBytes",
+                    HookProcessStorage.hasPhoto(context)
+                            ? HookProcessStorage.photoFile(context).length()
+                            : 0L);
             value.put("readReceiptEnabled", enabled(
                     preferences, FeaturePreferences.KEY_HIDE_READ_RECEIPT, false));
             value.put("antiRevokeEnabled", enabled(
