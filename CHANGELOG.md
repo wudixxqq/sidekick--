@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+尚未发布的维护性改动，无行为变更（除注明者外）。
+
+### 文档更正
+
+- `docs/architecture.md`：预期 HookHandle 总数更正为 **45**（原写 38，那是 1.0.0 的数字 —— 当时照片替换的期望值还是默认的 1，1.0.1 提到 8 之后未同步）。
+- `docs/architecture.md`：语音转发一节删去已不存在的约束（"13、36、147、154 四个数字常量"、`IMessageObserver`、字段/方法数量区间）。这三条在 1.0.1 已随解析器改写移除，现在候选方法只要求"声明在 `getMessageItem()` 返回类型上、无参实例 boolean、`final`、调用撤回状态判定、调用两个名片判定、使用 int 字段"。`DiscoveryRules.MESSAGE_OBSERVER` 与 `DiscoveryContext.filterUsingNumbers` 已成为未使用的遗留定义。
+- `docs/architecture.md`：照片管线一节澄清 `BitmapFactory.decode*` 与 `Bitmap.getWidth/getHeight` **只作为诊断证据记录，不参与候选通过与否决**；只有 `ImageView.setImageBitmap` 是硬条件。
+- `SECURITY.md`：删除"模块的导出 Provider 在运行时核对 Binder UID"这一与代码不符的表述 —— 模块源码与整个 APK 中均无任何 `Binder.getCallingUid()` 校验。改为如实列出三条已知边界：`XposedProvider`（来自 `io.github.libxposed:service` 依赖的 manifest 合并，本仓库清单不含该组件）不校验调用方身份；`MainActivity` 为启动器入口必须导出，其诊断入参只能做格式校验；以及"清单零权限"不等于"无权限能力"（Hook 回调以目标应用 UID 执行）。
+- `README.md`：解析器概述与语音转发描述中删除已不适用的"数字常量"说法。
+
+### 新增
+
+- `scripts/check-release-provenance.ps1`：发布前校验 APK 内嵌 revision 是否等于 `HEAD`、且构建时工作树干净。1.0.1 曾发布一份"内容来自 1.0.1 工作树、内嵌 revision 却指向 1.0.0 提交"的 APK，会使按 revision 取源码的复核流程拿到错误的树。README 的构建章节已说明用法；注意该元数据只在 release 构建中存在（debug APK 被 `packaging.resources.excludes` 剥离）。
+- 单元测试从 11 个增加到 **53 个**，覆盖此前无测试的纯逻辑面：
+  - `DescriptorContractTest`：全部基本类型、void、对象、数组与嵌套数组参数到 JVM 描述符的映射，以及每个描述符经 `TypeNames` 回载到同一成员。描述符是跨 base/split 的去重键，也被 `invokesDescriptor` 逐字比较，映射错误会静默破坏候选匹配。
+  - `CanonicalKeyTest`：`canonicalKey()` 与角色插入顺序无关（同一候选跨 APK 来源必须收敛），并会随 feature 名、角色名或描述符变化而改变（不同候选不得碰撞）。
+  - `HookContractTest`：逐功能 Hook 预算与 45 的总数（防止文档数字再次漂移），以及 `HookInstallResult.successful()` 的判据。
+  - `PreferenceFallbackTest` + `FakeSharedPreferences`：`PreferenceChecks` 在来源缺失或抛异常时必须返回"关闭"；`LivePreferences` 的三层读取优先级、来源失效时回落到调用方默认值、远程监听保持注册、重挂载时换绑监听，以及 `edit()` 必须拒绝。
+
+### 内部改动
+
+- `CompatibilityCoordinator.expectedHookCount` 由 `private` 放宽为包内可见，以便测试锁定 Hook 预算（无行为变更）。
+
 ## 1.0.1
 
 - 避免小米相机把额外拍照中转文件登记进相册：外部相机现在只写入企业微信自身内部目录中的一次性捕获文件，回调前再把所选替换图写入企微原上传 URI，回调结束后精确删除私有捕获文件。
