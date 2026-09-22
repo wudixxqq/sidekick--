@@ -62,6 +62,14 @@ GitHub 仓库为公开仓库；仓库只包含原创 clean-room 源码、规则�
 
 GitHub Actions 还会检查 APK、DEX、反编译目录、日志、签名材料和疑似地图 Key，随后上传 Debug APK artifact。
 
+**发布前**请对 release APK 校验构建来源，避免出现"APK 内嵌 revision 与内容不符"（1.0.1 曾发生：APK 实际内容来自 1.0.1 工作树，内嵌 revision 却指向 1.0.0 的提交）：
+
+```powershell
+./scripts/check-release-provenance.ps1 -Apk app/build/outputs/apk/release/sidekick-tool.apk
+```
+
+该脚本要求工作树干净，且 APK 的 `META-INF/version-control-info.textproto` 指向 `HEAD`；不满足即失败。注意该文件**只在 release 构建中存在**，debug APK 被 `packaging.resources.excludes` 剥离。
+
 ## 离线兼容验证
 
 验证器与运行时使用同一套多维约束，不接收版本到混淆名的映射：
