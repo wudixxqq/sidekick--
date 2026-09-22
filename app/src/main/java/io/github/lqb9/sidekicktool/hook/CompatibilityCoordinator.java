@@ -211,7 +211,10 @@ final class CompatibilityCoordinator {
         }
     }
 
-    private static int expectedHookCount(String featureId) {
+    // Package-private rather than private so HookContractTest can pin the
+    // per-feature expectations and their total. Those numbers drifted from the
+    // code in docs/architecture.md once already (38 vs 45).
+    static int expectedHookCount(String featureId) {
         if (FeatureCatalog.SYSTEM_LOCATION.equals(featureId)) {
             return 3;
         }
