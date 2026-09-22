@@ -24,6 +24,13 @@ final class CompatibilityCoordinator {
     private static final String TAG = "sidekick-tool";
     private static final AtomicBoolean STARTED = new AtomicBoolean();
 
+    /**
+     * How long a resolver pass may run before a stall warning is logged. Set well
+     * above the observed cost of hashing base plus split APKs and scanning every
+     * DEX, so on a slow device it stays quiet and only a genuine stall trips it.
+     */
+    private static final long RESOLVER_STALL_WARNING_MS = 90_000L;
+
     private CompatibilityCoordinator() {
     }
 
@@ -50,6 +57,38 @@ final class CompatibilityCoordinator {
                 "sidekick-tool-Resolver");
         worker.setDaemon(true);
         worker.start();
+        watchForStall(module, worker);
+    }
+
+    /**
+     * Logs a warning when the resolver pass has not finished within
+     * {@link #RESOLVER_STALL_WARNING_MS}.
+     *
+     * <p>Observation only: the pass is never interrupted or preempted. A pass that
+     * overruns has already installed some hooks, so aborting it part-way would
+     * trade a slow start for a partially installed feature set. The warning exists
+     * because the local diagnostic is written only after the pass ends, which
+     * leaves a stalled pass otherwise completely silent.</p>
+     */
+    private static void watchForStall(XposedModule module, Thread worker) {
+        Thread watchdog = new Thread(() -> {
+            try {
+                worker.join(RESOLVER_STALL_WARNING_MS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            if (worker.isAlive()) {
+                module.log(
+                        Log.WARN,
+                        TAG,
+                        "Resolver pass still running after " + RESOLVER_STALL_WARNING_MS
+                                + " ms; it is left running, and no local diagnostic is written "
+                                + "until it finishes");
+            }
+        }, "sidekick-tool-Resolver-Watchdog");
+        watchdog.setDaemon(true);
+        watchdog.start();
     }
 
     private static void resolveInstallAndReport(
@@ -248,6 +287,18 @@ final class CompatibilityCoordinator {
                 + (message == null || message.isBlank() ? "" : ": " + message);
     }
 
+    /**
+     * Whether to run the automatic compatibility scan.
+     *
+     * <p>Note the deliberate asymmetry with {@link PreferenceChecks#enabled}: an
+     * unavailable preference source answers "disabled" there, but "enabled" here.
+     * With no source, every feature guard reads false, so the scan cannot change
+     * the target's behaviour — and running it still fills in the local diagnostic,
+     * which is the only way to see resolution status on a device where remote
+     * preferences are unavailable. Answering false here would collapse
+     * "source unavailable" and "user switched the scan off" into one
+     * indistinguishable state.</p>
+     */
     private static boolean resolverEnabled(SharedPreferences preferences) {
         if (preferences == null) {
             return true;

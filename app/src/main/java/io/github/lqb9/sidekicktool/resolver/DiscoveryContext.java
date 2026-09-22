@@ -72,18 +72,6 @@ public final class DiscoveryContext {
                         MethodMatcher.create().declaredClass(className))));
     }
 
-    public List<MethodData> filterUsingNumbers(
-            Collection<MethodData> methods,
-            Collection<Number> numbers) {
-        if (methods.isEmpty()) {
-            return List.of();
-        }
-        return new ArrayList<>(bridge.findMethod(
-                FindMethod.create()
-                        .searchInMethod(methods)
-                        .matcher(MethodMatcher.create().usingNumbers(numbers))));
-    }
-
     public String batchFailure() {
         return batchFailure;
     }

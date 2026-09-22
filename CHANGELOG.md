@@ -7,7 +7,9 @@
 ### 文档更正
 
 - `docs/architecture.md`：预期 HookHandle 总数更正为 **45**（原写 38，那是 1.0.0 的数字 —— 当时照片替换的期望值还是默认的 1，1.0.1 提到 8 之后未同步）。
-- `docs/architecture.md`：语音转发一节删去已不存在的约束（"13、36、147、154 四个数字常量"、`IMessageObserver`、字段/方法数量区间）。这三条在 1.0.1 已随解析器改写移除，现在候选方法只要求"声明在 `getMessageItem()` 返回类型上、无参实例 boolean、`final`、调用撤回状态判定、调用两个名片判定、使用 int 字段"。`DiscoveryRules.MESSAGE_OBSERVER` 与 `DiscoveryContext.filterUsingNumbers` 已成为未使用的遗留定义。
+- `docs/architecture.md`：语音转发一节删去已不存在的约束（"13、36、147、154 四个数字常量"、`IMessageObserver`、字段/方法数量区间）。这三条在 1.0.1 已随解析器改写移除，现在候选方法只要求"声明在 `getMessageItem()` 返回类型上、无参实例 boolean、`final`、调用撤回状态判定、调用两个名片判定、使用 int 字段"。
+- `docs/compatibility.md`：证据维度列表更正为与离线验证器输出的 7 个 `evidence_dimensions` 一致，并明确**数字常量不是当前生效的证据维度**（原列表仍含"数字常量"）。
+- `docs/compatibility.md`：补录一份实测过的 5.0.11 渠道构建（`B062597D6AF8…`，versionCode 81206）：十项合同同样全部唯一命中，说明解析契约不依赖单一构建指纹。
 - `docs/architecture.md`：照片管线一节澄清 `BitmapFactory.decode*` 与 `Bitmap.getWidth/getHeight` **只作为诊断证据记录，不参与候选通过与否决**；只有 `ImageView.setImageBitmap` 是硬条件。
 - `SECURITY.md`：删除"模块的导出 Provider 在运行时核对 Binder UID"这一与代码不符的表述 —— 模块源码与整个 APK 中均无任何 `Binder.getCallingUid()` 校验。改为如实列出三条已知边界：`XposedProvider`（来自 `io.github.libxposed:service` 依赖的 manifest 合并，本仓库清单不含该组件）不校验调用方身份；`MainActivity` 为启动器入口必须导出，其诊断入参只能做格式校验；以及"清单零权限"不等于"无权限能力"（Hook 回调以目标应用 UID 执行）。
 - `README.md`：解析器概述与语音转发描述中删除已不适用的"数字常量"说法。
@@ -24,6 +26,9 @@
 ### 内部改动
 
 - `CompatibilityCoordinator.expectedHookCount` 由 `private` 放宽为包内可见，以便测试锁定 Hook 预算（无行为变更）。
+- `CompatibilityCoordinator` 新增**停滞告警**：解析线程启动后由一个看门狗线程等待，超过 `RESOLVER_STALL_WARNING_MS`（90 秒）仍未结束就记一条 WARN。**不中断、不抢占**解析过程 —— 越过该时间点的解析已经装入了部分 Hook，中途放弃等于把"启动慢"换成"功能只装了一半"；而本地诊断只在解析结束后才写盘，因此没有这条告警时，卡住的解析是完全静默的。阈值取得远高于实测的摘要+扫描耗时，避免在慢设备上误报。
+- 删除 `DiscoveryContext.filterUsingNumbers`：1.0.1 已无任何调用点，且它是多份文档误称"数字常量匹配仍生效"的根源。
+- 在 `CompatibilityCoordinator.resolverEnabled` 补写文档注释，说明它与 `PreferenceChecks.enabled` 的**有意不对称**（来源不可用时此处返回"启用"：此时所有功能守卫都读 false、扫描不可能改变目标行为，而跑完仍能填出本地诊断；若返回 false，"来源不可用"与"用户手动关闭扫描"将无法区分）。
 
 ## 1.0.1
 

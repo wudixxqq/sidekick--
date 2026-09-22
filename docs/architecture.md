@@ -75,7 +75,7 @@ sidekick-tool 把发现引擎与 Hook 行为完全分开。解析包不导入 li
 
 安装前的反射复核额外要求：`getMessageItem` 的声明类等于 `MessageListBaseItemView`、撤回状态判定为无参 boolean，且其声明类是候选方法声明类的父类型。
 
-> 历史说明：1.0.0 曾额外要求候选方法"同时包含 13、36、147、154 四个数字常量"、所在类实现 `IMessageObserver`、并落在特定字段/方法数量区间。这三条约束在 1.0.1 已全部移除（`DiscoveryRules.MESSAGE_OBSERVER` 与 `filterUsingNumbers` 现为未使用的遗留定义），请勿据旧描述推断当前行为。
+> 历史说明：1.0.0 曾额外要求候选方法"同时包含 13、36、147、154 四个数字常量"、所在类实现 `IMessageObserver`、并落在特定字段/方法数量区间。这三条约束在 1.0.1 已全部移除，请勿据旧描述推断当前行为。**数字常量匹配现已在代码中彻底不存在**（相关的 `DiscoveryContext.filterUsingNumbers` 已删除）；`DiscoveryRules.MESSAGE_OBSERVER` 仍保留为互操作边界常量，但当前无任何解析器引用它。
 
 ## 唯一性、反射和 Hook 回执
 
