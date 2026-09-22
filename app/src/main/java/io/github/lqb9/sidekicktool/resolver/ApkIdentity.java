@@ -21,7 +21,10 @@ public final class ApkIdentity {
     private final String sourcePath;
     private final List<String> sourcePaths;
 
-    private ApkIdentity(
+    // Package-private rather than private so ApkIdentityCacheKeyTest can build an
+    // identity without a Context and pin the cache namespace format. Callers
+    // outside this package still go through from(Context).
+    ApkIdentity(
             String packageName,
             long versionCode,
             String versionName,

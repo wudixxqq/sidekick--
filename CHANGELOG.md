@@ -17,11 +17,17 @@
 ### 新增
 
 - `scripts/check-release-provenance.ps1`：发布前校验 APK 内嵌 revision 是否等于 `HEAD`、且构建时工作树干净。1.0.1 曾发布一份"内容来自 1.0.1 工作树、内嵌 revision 却指向 1.0.0 提交"的 APK，会使按 revision 取源码的复核流程拿到错误的树。README 的构建章节已说明用法；注意该元数据只在 release 构建中存在（debug APK 被 `packaging.resources.excludes` 剥离）。
-- 单元测试从 11 个增加到 **53 个**，覆盖此前无测试的纯逻辑面：
+- 单元测试从 11 个增加到 **73 个**，覆盖此前无测试的纯逻辑面：
   - `DescriptorContractTest`：全部基本类型、void、对象、数组与嵌套数组参数到 JVM 描述符的映射，以及每个描述符经 `TypeNames` 回载到同一成员。描述符是跨 base/split 的去重键，也被 `invokesDescriptor` 逐字比较，映射错误会静默破坏候选匹配。
   - `CanonicalKeyTest`：`canonicalKey()` 与角色插入顺序无关（同一候选跨 APK 来源必须收敛），并会随 feature 名、角色名或描述符变化而改变（不同候选不得碰撞）。
   - `HookContractTest`：逐功能 Hook 预算与 45 的总数（防止文档数字再次漂移），以及 `HookInstallResult.successful()` 的判据。
-  - `PreferenceFallbackTest` + `FakeSharedPreferences`：`PreferenceChecks` 在来源缺失或抛异常时必须返回"关闭"；`LivePreferences` 的三层读取优先级、来源失效时回落到调用方默认值、远程监听保持注册、重挂载时换绑监听，以及 `edit()` 必须拒绝。
+  - `PreferenceFallbackTest`（+ `testing/FakeSharedPreferences`）：`PreferenceChecks` 在来源缺失或抛异常时必须返回"关闭"；`LivePreferences` 的三层读取优先级、来源失效时回落到调用方默认值、远程监听保持注册、重挂载时换绑监听，以及 `edit()` 必须拒绝。
+  - `ApkIdentityCacheKeyTest`：缓存命名空间（`包名:versionCode:指纹`）与条目键布局（`10.` 前缀 + 命名空间 + `.feature`）；`ResolutionCache` 的存取往返、**存储的 feature 名与请求不一致时拒绝**、以及无法解析的条目被**驱逐**而非反复重读。
+  - `ResolvedDescriptorJsonTest`：描述符与角色的 JSON 往返；以及缓存命中的**再校验** —— 成员仍在但返回类型或 static 标志改变时，必须分别抛出 `Cached return type changed for …` / `Cached static flag changed for …`，参数列表变化则在成员查找阶段失败。
+
+### 测试基础设施
+
+- 新增**仅测试期**依赖 `com.vaadin.external.google:android-json`（Apache License 2.0；Android SDK 中 `org.json` 实现的重新打包）。单元测试运行时 `org.json` 由 mockable `android.jar` 提供，其方法体抛 `Stub!`，导致解析缓存与描述符的序列化完全无法测试。已确认该构件**只出现在 `debugUnitTestRuntimeClasspath`，不在 `releaseRuntimeClasspath`**，不进入 APK。曾尝试在测试源集自写 `org.json` 替身，但 AGP 把该包归入 `java.base` 模块、构成分片包而无法编译，故改用此依赖。
 
 ### 内部改动
 

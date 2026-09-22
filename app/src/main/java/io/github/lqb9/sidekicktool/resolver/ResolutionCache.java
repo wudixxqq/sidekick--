@@ -11,7 +11,14 @@ public final class ResolutionCache {
     private final String namespace;
 
     public ResolutionCache(Context context, ApkIdentity identity) {
-        preferences = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE);
+        this(context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE), identity);
+    }
+
+    // Package-private so ResolutionCacheTest can supply a fake store instead of a
+    // Context and assert the key layout, the feature-id guard and the corrupt-entry
+    // path without an Android runtime.
+    ResolutionCache(SharedPreferences preferences, ApkIdentity identity) {
+        this.preferences = preferences;
         namespace = SCHEMA + "." + identity.cacheNamespace() + ".";
     }
 

@@ -1,4 +1,4 @@
-package io.github.lqb9.sidekicktool.hook;
+package io.github.lqb9.sidekicktool.testing;
 
 import android.content.SharedPreferences;
 
@@ -10,15 +10,15 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Minimal in-memory {@link SharedPreferences} used to exercise the read-through
- * preference facade without an Android runtime.
+ * Minimal in-memory {@link SharedPreferences} shared by the unit tests that need to
+ * exercise read-through preference and cache code without an Android runtime.
  *
  * <p>It deliberately models two things the production code depends on: reads that
- * can start failing (the remote snapshot going away, which must degrade to the
+ * can start failing (a preference source going away, which must degrade to the
  * caller's default rather than propagate), and listener registration, which the
- * facade uses to keep the framework subscription alive.</p>
+ * read-through facade uses to keep the framework subscription alive.</p>
  */
-class FakeSharedPreferences implements SharedPreferences {
+public class FakeSharedPreferences implements SharedPreferences {
     private final Map<String, Object> values = new LinkedHashMap<>();
     private final Set<OnSharedPreferenceChangeListener> listeners = new LinkedHashSet<>();
     private final List<String> events = new ArrayList<>();
@@ -26,31 +26,36 @@ class FakeSharedPreferences implements SharedPreferences {
     private int registrationCount;
     private int unregistrationCount;
 
-    FakeSharedPreferences put(String key, Object value) {
+    public FakeSharedPreferences put(String key, Object value) {
         values.put(key, value);
         return this;
     }
 
-    /** Makes every subsequent read throw, as an unavailable remote snapshot does. */
-    FakeSharedPreferences failReads() {
+    /** Makes every subsequent read throw, as an unavailable source would. */
+    public FakeSharedPreferences failReads() {
         this.readsFail = true;
         return this;
     }
 
-    int registrationCount() {
+    public int registrationCount() {
         return registrationCount;
     }
 
-    int unregistrationCount() {
+    public int unregistrationCount() {
         return unregistrationCount;
     }
 
-    Set<OnSharedPreferenceChangeListener> listeners() {
+    public Set<OnSharedPreferenceChangeListener> listeners() {
         return new LinkedHashSet<>(listeners);
     }
 
+    /** Snapshot of the keys currently held, in insertion order. */
+    public Set<String> keys() {
+        return new LinkedHashSet<>(values.keySet());
+    }
+
     /** Delivers a change notification to whoever registered. */
-    void notifyChanged(String key) {
+    public void notifyChanged(String key) {
         events.add(key);
         for (OnSharedPreferenceChangeListener listener : new ArrayList<>(listeners)) {
             listener.onSharedPreferenceChanged(this, key);
@@ -122,7 +127,7 @@ class FakeSharedPreferences implements SharedPreferences {
 
     @Override
     public Editor edit() {
-        throw new UnsupportedOperationException("fake values are set through put()");
+        return new FakeEditor();
     }
 
     @Override
@@ -142,6 +147,86 @@ class FakeSharedPreferences implements SharedPreferences {
     private void checkReadable() {
         if (readsFail) {
             throw new IllegalStateException("preference source unavailable");
+        }
+    }
+
+    /**
+     * Buffers changes and applies them on {@code commit()}/{@code apply()}, so code
+     * under test can store and evict values exactly as it does against a real store.
+     */
+    private final class FakeEditor implements Editor {
+        private final Map<String, Object> pending = new LinkedHashMap<>();
+        private final Set<String> removed = new LinkedHashSet<>();
+        private boolean cleared;
+
+        @Override
+        public Editor putString(String key, String value) {
+            return stage(key, value);
+        }
+
+        @Override
+        public Editor putStringSet(String key, Set<String> value) {
+            return stage(key, value == null ? null : new LinkedHashSet<>(value));
+        }
+
+        @Override
+        public Editor putInt(String key, int value) {
+            return stage(key, value);
+        }
+
+        @Override
+        public Editor putLong(String key, long value) {
+            return stage(key, value);
+        }
+
+        @Override
+        public Editor putFloat(String key, float value) {
+            return stage(key, value);
+        }
+
+        @Override
+        public Editor putBoolean(String key, boolean value) {
+            return stage(key, value);
+        }
+
+        @Override
+        public Editor remove(String key) {
+            removed.add(key);
+            pending.remove(key);
+            return this;
+        }
+
+        @Override
+        public Editor clear() {
+            cleared = true;
+            pending.clear();
+            return this;
+        }
+
+        @Override
+        public boolean commit() {
+            apply();
+            return true;
+        }
+
+        @Override
+        public void apply() {
+            if (cleared) {
+                values.clear();
+            }
+            for (String key : removed) {
+                values.remove(key);
+            }
+            values.putAll(pending);
+            pending.clear();
+            removed.clear();
+            cleared = false;
+        }
+
+        private Editor stage(String key, Object value) {
+            pending.put(key, value);
+            removed.remove(key);
+            return this;
         }
     }
 }

@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import io.github.lqb9.sidekicktool.FeaturePreferences;
+import io.github.lqb9.sidekicktool.testing.FakeSharedPreferences;
 
 /**
  * Covers the read path every hook callback depends on.

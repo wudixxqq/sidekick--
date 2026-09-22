@@ -65,4 +65,9 @@ dependencies {
     implementation(libs.libxposed.service)
     implementation(libs.dexkit)
     testImplementation(libs.junit)
+    // Apache-2.0 repackaging of the platform org.json implementation. The unit-test
+    // runtime resolves org.json from the mockable android.jar, whose bodies throw
+    // "Stub!", which makes the cache and descriptor serialisation untestable.
+    // Test-only: never packaged into the APK.
+    testImplementation(libs.android.json)
 }
