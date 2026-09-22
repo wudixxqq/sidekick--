@@ -45,7 +45,9 @@ sidekick-tool 把发现引擎与 Hook 行为完全分开。解析包不导入 li
 
 ### 照片
 
-要求静态 `Bitmap(Bitmap, object)`，并同时满足 Bitmap 解码、宽高调用以及第二参数对象含 Bitmap、String、至少三个 int 字段。最终只 Hook 该唯一入口。
+要求静态 `Bitmap(Bitmap, object)`，且第二参数类型含至少 1 个 Bitmap 字段、1 个 String 字段与 3 个 int 字段；`camera_capture` 角色另要求声明类调用 `ImageView.setImageBitmap`。
+
+`BitmapFactory.decode*` 与 `Bitmap.getWidth/getHeight` 只被记录为诊断证据（写入 `evidence`），**不参与候选的通过与否决**。最终只 Hook 该唯一入口。
 
 ### 回执
 
@@ -65,16 +67,19 @@ sidekick-tool 把发现引擎与 Hook 行为完全分开。解析包不导入 li
 
 解析器从稳定的 `MessageListBaseItemView.getMessageItem()` 返回类型推导消息模型，并验证该视图存在把同一模型作为第二参数且调用其多个方法的绑定入口。候选方法还必须：
 
-- 为无参实例 boolean；
+- 声明在 `getMessageItem()` 的返回类型上；
+- 为无参实例 boolean 且为 `final`；
 - 调用已发现的撤回状态实例判定；
-- 调用两个稳定的名片消息判定；
-- 使用 int 字段；
-- 同时包含 13、36、147、154 四个数字常量；
-- 所在类实现稳定 IMessageObserver，并处于宽松但有限的字段/方法数量范围。
+- 调用两个稳定的名片消息判定（`isNameCardLinkMessage` / `isNameCardStackLinkMessage`）；
+- 使用 int 字段。
+
+安装前的反射复核额外要求：`getMessageItem` 的声明类等于 `MessageListBaseItemView`、撤回状态判定为无参 boolean，且其声明类是候选方法声明类的父类型。
+
+> 历史说明：1.0.0 曾额外要求候选方法"同时包含 13、36、147、154 四个数字常量"、所在类实现 `IMessageObserver`、并落在特定字段/方法数量区间。这三条约束在 1.0.1 已全部移除（`DiscoveryRules.MESSAGE_OBSERVER` 与 `filterUsingNumbers` 现为未使用的遗留定义），请勿据旧描述推断当前行为。
 
 ## 唯一性、反射和 Hook 回执
 
-同一功能跨 base/split 汇总后的完整角色集合必须只有一个。任一 APK 来源无法扫描时，不利用不完整搜索空间判定唯一。10 项功能当前请求 38 个 HookHandle；随后再次检查：
+同一功能跨 base/split 汇总后的完整角色集合必须只有一个。任一 APK 来源无法扫描时，不利用不完整搜索空间判定唯一。10 项功能当前请求 **45** 个 HookHandle（逐项期望值见 [兼容性状态](compatibility.md) 与 `hook/CompatibilityCoordinator.java` 的 `expectedHookCount`）；随后再次检查：
 
 - 方法是否真实存在；
 - 返回值、参数和 static 标志；
