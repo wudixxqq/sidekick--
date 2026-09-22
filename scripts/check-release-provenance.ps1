@@ -14,7 +14,16 @@
 
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$Apk
+    [Parameter(Mandatory = $true)][string]$Apk,
+
+    # Git executable. Defaults to PATH lookup; pass an explicit path in
+    # environments where git is installed but not on PATH.
+    [string]$Git = 'git',
+
+    # Pre-resolved HEAD sha. When supplied, git is not invoked at all and the
+    # clean-tree check is skipped (use only where git cannot be run, e.g. from a
+    # caller that already resolved HEAD itself).
+    [string]$Head = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,23 +32,34 @@ if (-not (Test-Path -LiteralPath $Apk -PathType Leaf)) {
     Write-Error "APK not found: $Apk"
 }
 
+if (-not $Head) {
+    if (-not (Get-Command $Git -ErrorAction SilentlyContinue) -and -not (Test-Path -LiteralPath $Git)) {
+        Write-Error ("Git executable not found ('$Git'). Install git, or pass -Git <path-to-git>.")
+    }
+}
+
 function Get-GitValue([string[]]$GitArgs, [string]$Label) {
-    $out = & git @GitArgs 2>&1
+    $out = & $Git @GitArgs 2>&1
     if ($LASTEXITCODE -ne 0) {
         Write-Error "git $Label failed: $out"
     }
     return ($out | Out-String).Trim()
 }
 
-# 1. The working tree must be clean: an uncommitted version bump is exactly how
-#    the revision/content mismatch was introduced.
-$dirty = Get-GitValue @('status', '--porcelain') 'status'
-if ($dirty) {
-    Write-Error ("Working tree is dirty; commit before building the release APK so the " +
-        "embedded revision can identify the source. Uncommitted entries:`n$dirty")
-}
+if ($Head) {
+    Write-Warning 'Using caller-supplied -Head; the clean-tree check is skipped.'
+    $head = $Head.Trim().ToLowerInvariant()
+} else {
+    # 1. The working tree must be clean: an uncommitted version bump is exactly how
+    #    the revision/content mismatch was introduced.
+    $dirty = Get-GitValue @('status', '--porcelain') 'status'
+    if ($dirty) {
+        Write-Error ("Working tree is dirty; commit before building the release APK so the " +
+            "embedded revision can identify the source. Uncommitted entries:`n$dirty")
+    }
 
-$head = Get-GitValue @('rev-parse', 'HEAD') 'rev-parse'
+    $head = (Get-GitValue @('rev-parse', 'HEAD') 'rev-parse').ToLowerInvariant()
+}
 
 # 2. Read the provenance file straight out of the APK.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -47,7 +67,10 @@ $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Apk
 try {
     $entry = $zip.Entries | Where-Object { $_.FullName -eq 'META-INF/version-control-info.textproto' }
     if (-not $entry) {
-        Write-Error "META-INF/version-control-info.textproto is missing from $Apk"
+        Write-Error ("META-INF/version-control-info.textproto is missing from $Apk.`n" +
+            "This file is only produced for release builds: app/build.gradle.kts sets " +
+            "packaging.resources.excludes += ""**"", so debug APKs carry no provenance " +
+            "metadata. Point this check at the release APK you intend to publish.")
     }
     $reader = New-Object System.IO.StreamReader($entry.Open())
     try { $textproto = $reader.ReadToEnd() } finally { $reader.Dispose() }
