@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import io.github.lqb9.sidekicktool.FeaturePreferences;
@@ -34,24 +35,38 @@ import io.github.lqb9.sidekicktool.FeaturePreferences;
  *
  * <p>Feature settings and the selected attendance photo are consumed only inside the target
  * process, so keeping them beside that process avoids Android package-visibility and cross-user
- * provider failures. The module's own app continues to hold only its console settings and any
- * diagnostic explicitly transferred by the user.</p>
+ * provider failures. The names are deliberately generic and carry no module identity, because
+ * everything in this directory is enumerable by the target itself.</p>
+ *
+ * <p>Nothing here holds the runtime diagnostic. That report is kept in memory only and rendered
+ * on demand inside the host's own quick menu, so no trace of it reaches disk.</p>
  */
 final class HookProcessStorage {
-    private static final String FEATURE_PREFERENCES =
-            "sidekick-tool.target-feature-state.v1";
-    private static final String RUNTIME_STATE =
-            "sidekick-tool.target-runtime-state.v1";
-    private static final String DIAGNOSTIC = "diagnostic.json";
-    private static final String TEMPORARY_CAMERA_MEDIA = "temporary-camera-media";
-    private static final String PHOTO_DIRECTORY = "sidekick-tool";
-    private static final String PHOTO_FILE = "attendance-photo.bin";
-    private static final String PRIVATE_CAMERA_DIRECTORY = "sidekick-tool-camera";
-    private static final String PRIVATE_CAMERA_PREFIX = "capture-";
+    // These files live inside the hooked target's own private directory, so a name
+    // that names this module is visible to any code in that process which lists its
+    // own preferences or files. Keep the names generic and purpose-only.
+    private static final String FEATURE_PREFERENCES = "local.feature_state.v2";
+    private static final String MEDIA_STATE = "local.media_state.v1";
+    private static final String TEMPORARY_CAMERA_MEDIA = "pending_media";
+    private static final String PHOTO_DIRECTORY = "local_media";
+    private static final String PHOTO_FILE = "photo.bin";
+    private static final String PRIVATE_CAMERA_DIRECTORY = "local_capture";
+    private static final String PRIVATE_CAMERA_PREFIX = "cap-";
     private static final String PRIVATE_CAMERA_SUFFIX = ".jpg";
+
+    // Pre-1.0.2 names. Nothing reads these afterwards; they exist only so the one-off
+    // migration can move the data across and then delete the old entries. This block
+    // can be dropped in a later release once installations have migrated once.
+    private static final String LEGACY_FEATURE_PREFERENCES =
+            "sidekick-tool.target-feature-state.v1";
+    private static final String LEGACY_MEDIA_STATE =
+            "sidekick-tool.target-runtime-state.v1";
+    private static final String LEGACY_PHOTO_DIRECTORY = "sidekick-tool";
+    private static final String LEGACY_PHOTO_FILE = "attendance-photo.bin";
+    private static final String LEGACY_PRIVATE_CAMERA_DIRECTORY = "sidekick-tool-camera";
+
     private static final int MAX_PROFILE_CHARS = 200;
     private static final int MAX_HISTORY_CHARS = 128 * 1024;
-    private static final int MAX_DIAGNOSTIC_CHARS = 256 * 1024;
     private static final long MAX_PHOTO_BYTES = 25L * 1024L * 1024L;
     private static final long MAX_PRIVATE_CAMERA_BYTES = 100L * 1024L * 1024L;
     private static final long STALE_PRIVATE_CAMERA_AGE_MS = 6L * 60L * 60L * 1000L;
@@ -98,21 +113,99 @@ final class HookProcessStorage {
         return editor.commit();
     }
 
-    static void saveDiagnostic(Context context, String report) {
-        if (report == null || report.length() > MAX_DIAGNOSTIC_CHARS) {
-            throw new IllegalArgumentException("诊断报告大小无效");
+    /**
+     * One-off move from the pre-1.0.2 storage names to the generic ones.
+     *
+     * <p>Runs on every launch but does nothing once the legacy entries are gone. It
+     * exists so an existing installation keeps its feature switches, location and
+     * Wi-Fi profiles, history and selected attendance photo instead of silently
+     * resetting — and so the old files are removed rather than left behind as
+     * obvious orphans.</p>
+     *
+     * <p>Everything here is best-effort: a failure degrades to re-entering settings
+     * and must never disturb the hooked process.</p>
+     */
+    static void migrateLegacyStorage(Context context) {
+        Context app = applicationContext(context);
+        try {
+            migratePreferences(app, LEGACY_FEATURE_PREFERENCES, FEATURE_PREFERENCES);
+            migratePreferences(app, LEGACY_MEDIA_STATE, MEDIA_STATE);
+        } catch (RuntimeException ignored) {
+            // Best effort.
         }
-        applicationContext(context)
-                .getSharedPreferences(RUNTIME_STATE, Context.MODE_PRIVATE)
-                .edit()
-                .putString(DIAGNOSTIC, report)
-                .apply();
+        try {
+            moveLegacyPhoto(app);
+        } catch (RuntimeException | IOException ignored) {
+            // Best effort.
+        }
+        try {
+            deleteLegacyCameraDirectory(app);
+        } catch (RuntimeException ignored) {
+            // Best effort.
+        }
     }
 
-    static String latestDiagnostic(Context context) {
-        return applicationContext(context)
-                .getSharedPreferences(RUNTIME_STATE, Context.MODE_PRIVATE)
-                .getString(DIAGNOSTIC, null);
+    private static void migratePreferences(Context app, String legacyName, String newName) {
+        SharedPreferences legacy = app.getSharedPreferences(legacyName, Context.MODE_PRIVATE);
+        Map<String, ?> values = legacy.getAll();
+        if (!values.isEmpty()) {
+            SharedPreferences.Editor editor =
+                    app.getSharedPreferences(newName, Context.MODE_PRIVATE).edit();
+            for (Map.Entry<String, ?> entry : values.entrySet()) {
+                Object value = entry.getValue();
+                if (value instanceof Boolean) {
+                    editor.putBoolean(entry.getKey(), (Boolean) value);
+                } else if (value instanceof String) {
+                    editor.putString(entry.getKey(), (String) value);
+                } else if (value instanceof Integer) {
+                    editor.putInt(entry.getKey(), (Integer) value);
+                } else if (value instanceof Long) {
+                    editor.putLong(entry.getKey(), (Long) value);
+                } else if (value instanceof Float) {
+                    editor.putFloat(entry.getKey(), (Float) value);
+                } else if (value instanceof Set<?>) {
+                    Set<String> strings = new LinkedHashSet<>();
+                    for (Object item : (Set<?>) value) {
+                        if (item instanceof String) {
+                            strings.add((String) item);
+                        }
+                    }
+                    editor.putStringSet(entry.getKey(), strings);
+                }
+            }
+            editor.apply();
+        }
+        app.deleteSharedPreferences(legacyName);
+    }
+
+    private static void moveLegacyPhoto(Context app) throws IOException {
+        File legacyDirectory = new File(app.getFilesDir(), LEGACY_PHOTO_DIRECTORY);
+        File legacy = new File(legacyDirectory, LEGACY_PHOTO_FILE).getCanonicalFile();
+        if (!legacy.isFile() || legacy.length() <= 0L) {
+            return;
+        }
+        File target = photoFile(app);
+        File parent = target.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            return;
+        }
+        if (legacy.renameTo(target)) {
+            //noinspection ResultOfMethodCallIgnored
+            legacyDirectory.delete();
+        }
+    }
+
+    private static void deleteLegacyCameraDirectory(Context app) {
+        File directory = new File(app.getFilesDir(), LEGACY_PRIVATE_CAMERA_DIRECTORY);
+        File[] children = directory.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                //noinspection ResultOfMethodCallIgnored
+                child.delete();
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        directory.delete();
     }
 
     static boolean hasPhoto(Context context) {
@@ -478,7 +571,7 @@ final class HookProcessStorage {
             return false;
         }
         SharedPreferences state = applicationContext(context)
-                .getSharedPreferences(RUNTIME_STATE, Context.MODE_PRIVATE);
+                .getSharedPreferences(MEDIA_STATE, Context.MODE_PRIVATE);
         Set<String> stored = state.getStringSet(
                 TEMPORARY_CAMERA_MEDIA,
                 Collections.emptySet());
@@ -499,7 +592,7 @@ final class HookProcessStorage {
 
     static synchronized List<Uri> rememberedTemporaryCameraMedia(Context context) {
         SharedPreferences state = applicationContext(context)
-                .getSharedPreferences(RUNTIME_STATE, Context.MODE_PRIVATE);
+                .getSharedPreferences(MEDIA_STATE, Context.MODE_PRIVATE);
         Set<String> stored = state.getStringSet(
                 TEMPORARY_CAMERA_MEDIA,
                 Collections.emptySet());
@@ -548,7 +641,7 @@ final class HookProcessStorage {
             return false;
         }
         SharedPreferences state = applicationContext(context)
-                .getSharedPreferences(RUNTIME_STATE, Context.MODE_PRIVATE);
+                .getSharedPreferences(MEDIA_STATE, Context.MODE_PRIVATE);
         Set<String> stored = state.getStringSet(
                 TEMPORARY_CAMERA_MEDIA,
                 Collections.emptySet());

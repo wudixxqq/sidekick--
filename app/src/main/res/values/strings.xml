@@ -10,15 +10,9 @@
     <string name="resolver_summary">升级后按字符串、签名和调用结构重新定位，不保存版本到类名的映射表。</string>
     <string name="quick_menu_title">企业微信内快捷菜单</string>
     <string name="quick_menu_summary">长按主页右上角“+”打开完整设置；默认开启。</string>
-    <string name="console_information">&lt;-版本信息-&gt;\n模块版本：%1$s\n模块状态：%2$s\n\n&lt;-自动兼容结果-&gt;\n%3$s\n\n&lt;-使用说明-&gt;\n功能设置请在企业微信主页长按右上角“+”打开。自动兼容扫描开关变更后需完整重启企业微信。</string>
-    <string name="diagnostic_console_summary">生成：%1$s\n报告模块：%7$s\n企业微信：%2$s（versionCode %3$d）\n实际/请求 Hook：%4$d/%5$d\n安全停用功能：%6$d 项</string>
+    <string name="console_information">&lt;-版本信息-&gt;\n模块版本：%1$s\n模块状态：%2$s\n\n&lt;-使用说明-&gt;\n功能设置与运行诊断都在企业微信主页长按右上角“+”打开，诊断在该菜单内直接显示并可复制。自动兼容扫描开关变更后需完整重启企业微信。</string>
     <string name="preference_update_failed">设置保存失败，请确认 LSPosed 服务可用</string>
-    <string name="console_privacy_note">诊断仅保存在本机，默认不上传；完整功能配置位于企业微信快捷菜单。</string>
+    <string name="console_privacy_note">运行诊断只在内存中生成，不写入磁盘也不上传，可在企业微信快捷菜单内查看并复制；完整功能配置同样位于该菜单。</string>
     <string name="github_project">GitHub 项目地址</string>
     <string name="browser_unavailable">无法打开浏览器</string>
-    <string name="diagnostic_missing">尚无报告。启用模块并完整重启企业微信后会在本地生成。</string>
-    <string name="diagnostic_invalid">最近的本地报告无法读取。</string>
-    <string name="export_diagnostic">导出最近诊断 JSON</string>
-    <string name="diagnostic_exported">诊断报告已导出</string>
-    <string name="diagnostic_export_failed">导出失败：%1$s</string>
 </resources>

@@ -5,11 +5,17 @@
         <package android:name="com.tencent.wework" />
     </queries>
 
+    <!--
+        android:forceQueryable is deliberately absent. It used to be set so the target
+        app could resolve and start this activity to hand over a diagnostic report. It
+        made this app visible in the target's package queries even though the target
+        targets Android 11+ without QUERY_ALL_PACKAGES, and the report is now rendered
+        inside the target's own quick menu instead. Do not bring it back.
+    -->
     <application
         android:name=".SidekickToolApp"
         android:allowBackup="false"
         android:description="@string/module_description"
-        android:forceQueryable="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

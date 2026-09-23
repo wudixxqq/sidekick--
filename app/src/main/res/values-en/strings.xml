@@ -10,15 +10,9 @@
     <string name="resolver_summary">Re-resolves hooks from strings, signatures and call structure after an update. No version-to-name map.</string>
     <string name="quick_menu_title">In-app quick menu</string>
     <string name="quick_menu_summary">Long-press the top-right + button on the home screen; enabled by default.</string>
-    <string name="console_information">&lt;-Version-&gt;\nModule version: %1$s\nModule status: %2$s\n\n&lt;-Automatic compatibility-&gt;\n%3$s\n\n&lt;-Usage-&gt;\nLong-press the top-right + button on the target app home screen for feature settings. Fully restart the target app after changing automatic scan.</string>
-    <string name="diagnostic_console_summary">Generated: %1$s\nReport module: %7$s\nTarget app: %2$s (versionCode %3$d)\nActual/requested hooks: %4$d/%5$d\nSafely disabled features: %6$d</string>
+    <string name="console_information">&lt;-Version-&gt;\nModule version: %1$s\nModule status: %2$s\n\n&lt;-Usage-&gt;\nFeature settings and the runtime diagnostic both live behind the top-right + button on the target app home screen; the diagnostic is shown there and can be copied. Fully restart the target app after changing automatic scan.</string>
     <string name="preference_update_failed">Could not save the setting; check the LSPosed service</string>
-    <string name="console_privacy_note">Diagnostics stay on-device and are not uploaded by default. Full feature settings are in the target app quick menu.</string>
+    <string name="console_privacy_note">The runtime diagnostic is built in memory only: it is never written to disk or uploaded, and can be viewed and copied from the target app quick menu. Full feature settings live there too.</string>
     <string name="github_project">GitHub project</string>
     <string name="browser_unavailable">No browser is available</string>
-    <string name="diagnostic_missing">No report yet. Enable the module and fully restart the target app to generate one locally.</string>
-    <string name="diagnostic_invalid">The latest local report could not be read.</string>
-    <string name="export_diagnostic">Export latest diagnostic JSON</string>
-    <string name="diagnostic_exported">Diagnostic report exported</string>
-    <string name="diagnostic_export_failed">Export failed: %1$s</string>
 </resources>

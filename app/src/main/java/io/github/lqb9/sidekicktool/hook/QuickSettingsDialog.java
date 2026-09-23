@@ -2,6 +2,8 @@ package io.github.lqb9.sidekicktool.hook;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
@@ -40,7 +42,6 @@ import java.util.List;
 import io.github.lqb9.sidekicktool.BuildConfig;
 import io.github.lqb9.sidekicktool.FeaturePreferences;
 import io.github.lqb9.sidekicktool.LocationProfile;
-import io.github.lqb9.sidekicktool.MainActivity;
 import io.github.lqb9.sidekicktool.ProfileHistory;
 import io.github.lqb9.sidekicktool.WifiProfile;
 
@@ -312,7 +313,7 @@ final class QuickSettingsDialog {
     }
 
     private void addDiagnosticButton() {
-        String report = HookProcessStorage.latestDiagnostic(activity);
+        String report = RuntimeDiagnosticReport.latest();
         String label = report == null || report.isBlank()
                 ? "● 正在检测　查看诊断  ›"
                 : "● 检测完成　查看诊断  ›";
@@ -322,7 +323,7 @@ final class QuickSettingsDialog {
         button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         button.setBackground(roundedRipple(
                 DIAGNOSTIC_COLOR, Color.argb(42, 34, 112, 73), 11));
-        button.setOnClickListener(ignored -> openModule());
+        button.setOnClickListener(ignored -> showDiagnostic());
         LinearLayout.LayoutParams params = matchWidth();
         params.bottomMargin = dp(3);
         page.addView(button, params);
@@ -724,22 +725,51 @@ final class QuickSettingsDialog {
         }
     }
 
-    private void openModule() {
+    /**
+     * Renders the runtime diagnostic in place.
+     *
+     * <p>It is shown here rather than written to disk or handed to the module app:
+     * both of those left something the host could enumerate — a self-naming
+     * preferences entry inside its own private directory, and a cross-application
+     * activity start that required the module app to stay visible to the host.
+     * Copying to the clipboard keeps the report retrievable without either.</p>
+     */
+    private void showDiagnostic() {
+        String report = RuntimeDiagnosticReport.latest();
+        if (report == null || report.isBlank()) {
+            showMessage("诊断尚未生成", "解析扫描还没有结束，稍后再试一次。");
+            return;
+        }
+        String rendered = RuntimeDiagnosticReport.withLiveState(
+                report, activity, preferences);
+        TextView body = new TextView(activity);
+        body.setText(rendered);
+        body.setTextSize(10);
+        body.setTextIsSelectable(true);
+        body.setTypeface(Typeface.MONOSPACE);
+        body.setPadding(dp(12), dp(8), dp(12), dp(8));
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(body);
+        new AlertDialog.Builder(activity)
+                .setTitle("运行诊断")
+                .setView(scroll)
+                .setPositiveButton("复制", (ignored, which) -> copyDiagnostic(rendered))
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void copyDiagnostic(String report) {
         try {
-            Intent intent = new Intent();
-            intent.setClassName(BuildConfig.APPLICATION_ID, MainActivity.class.getName());
-            String report = HookProcessStorage.latestDiagnostic(activity);
-            if (report != null && !report.isBlank()) {
-                report = RuntimeDiagnosticReport.withLiveState(
-                        report, activity, preferences);
-                intent.putExtra(MainActivity.EXTRA_DIAGNOSTIC_REPORT, report);
+            ClipboardManager clipboard =
+                    (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard == null) {
+                showMessage("无法复制", "系统剪贴板不可用。");
+                return;
             }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                    | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            activity.startActivity(intent);
+            clipboard.setPrimaryClip(ClipData.newPlainText("diagnostic", report));
+            Toast.makeText(activity, "诊断已复制到剪贴板", Toast.LENGTH_SHORT).show();
         } catch (RuntimeException error) {
-            showMessage("无法打开 sidekick-tool", describe(error));
+            showMessage("无法复制", describe(error));
         }
     }
 

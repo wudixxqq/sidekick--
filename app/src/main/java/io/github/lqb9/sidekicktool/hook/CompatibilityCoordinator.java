@@ -42,6 +42,12 @@ final class CompatibilityCoordinator {
         if (!STARTED.compareAndSet(false, true)) {
             return;
         }
+        // Move any pre-1.0.2 storage onto the generic names before anything reads it,
+        // and drop the two pre-1.0.2 caches outright: they are rebuildable, so deleting
+        // them is cheaper than migrating them and leaves nothing self-naming behind.
+        HookProcessStorage.migrateLegacyStorage(context);
+        ResolutionCache.deleteLegacyStore(context);
+        ApkIdentity.deleteLegacyStore(context);
         if (featurePreferences instanceof LivePreferences) {
             ((LivePreferences) featurePreferences).attachPersistent(
                     HookProcessStorage.featurePreferences(context));
@@ -153,13 +159,13 @@ final class CompatibilityCoordinator {
                             hookResults,
                             fatalError,
                             featurePreferences);
-                    RuntimeDiagnosticReport.publish(context, report);
+                    RuntimeDiagnosticReport.hold(report);
                     module.log(
                             Log.INFO,
                             TAG,
-                            "Target-local diagnostic report saved; upload=false");
+                            "Runtime diagnostic held in memory; nothing written to disk");
                 } catch (Exception | LinkageError error) {
-                    module.log(Log.WARN, TAG, "Unable to save local diagnostic report", error);
+                    module.log(Log.WARN, TAG, "Unable to build the runtime diagnostic", error);
                 }
             }
         }

@@ -21,7 +21,10 @@ import io.github.lqb9.sidekicktool.FeaturePreferences;
 import io.github.lqb9.sidekicktool.resolver.ResolvedFeature;
 
 final class AntiRevokeHook {
-    private static final String BADGE_TAG = "sidekick-tool.revoke.badge";
+    // The badge lives in the target's own view tree, where a tag is readable through
+    // View#getTag. Keep it free of any module identity for the same reason the on-disk
+    // names are generic.
+    private static final String BADGE_TAG = "app.revoke.badge";
     private static final String PB_MESSAGE =
             "com.tencent.wework.foundation.model.pb.WwMessage$Message";
 

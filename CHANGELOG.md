@@ -2,7 +2,21 @@
 
 ## Unreleased
 
-尚未发布的维护性改动，无行为变更（除注明者外）。
+尚未发布的维护性改动。前一批只有文档与测试改动；**本批含行为变更**，见"降低在目标进程内留下的可发现痕迹"。
+
+### 降低在目标进程内留下的可发现痕迹（含行为变更）
+
+目标应用的私有目录对目标进程自身是可枚举的，所以这里的每一项都是它随时能读到的东西。本批把模块自己的痕迹从"命名直白 + 落盘 + 跨应用投递"改成"通用命名 + 只留内存"：
+
+- **运行时诊断改为内存持有**，不再写入宿主私有存储。用户点「查看诊断」时由快捷菜单直接渲染 JSON，并提供「复制」按钮复制到剪贴板。诊断字段随之调整：`transferredAtEpochMs` / `configurationAtTransfer` → `renderedAtEpochMs` / `configurationAtRender`，`schema` 由 4 提升到 5。
+- **删除跨应用投递**：原先由企业微信进程启动模块的 `MainActivity` 并携带诊断 extra，该链路已整体移除。
+- **删除主清单的 `android:forceQueryable="true"`**。它此前是上面那条投递链路的必要前提（Android 11+ 包可见性），而目标应用恰好是 `targetSdk 31` 且未声明 `QUERY_ALL_PACKAGES` —— 也就是说，它让本模块 App 成为目标包查询结果里唯一能被看见的例外。清单中已加注释说明不要再加回来。
+- **模块 App 移除诊断接收与导出**：删除 `EXTRA_DIAGNOSTIC_REPORT`、schema/`targetPackage` 校验、CREATE_DOCUMENT 导出流程与 `LocalDataStore`。控制台现在只保留自动兼容扫描开关、企业微信快捷菜单开关、框架连接状态与项目地址。
+- **目标私有目录内的存储改名并做一次性迁移**：`sidekick-tool.target-feature-state.v1` → `local.feature_state.v2`、`sidekick-tool.target-runtime-state.v1` → `local.media_state.v1`、`sidekick-tool.resolver.cache.v10` → `local.resolver_cache.v10`、`sidekick-tool.apk.content-digests.v1` → `local.apk_digests.v1`、`sidekick-tool/attendance-photo.bin` → `local_media/photo.bin`、`sidekick-tool-camera/` → `local_capture/`。启动时一次性迁移：功能开关、位置与 Wi‑Fi 资料、历史记录和所选照片会搬到新名并删除旧条目；两个缓存（解析缓存、APK 摘要缓存）直接删除而不迁移，代价是升级后多扫一次。
+- **回调徽标的 View tag**：`sidekick-tool.revoke.badge` → `app.revoke.badge`。它挂在目标自己的视图树上，`View#getTag()` 可读。
+
+**未消除的部分**（说明清楚，避免误解）：模块包名 `io.github.lqb9.sidekicktool` 与框架侧 hook id（`sidekick-tool.bootstrap` 等）仍含模块名。前者改名等于更换应用身份；后者只存在于 LSPosed 的记账里，目标进程枚举不到。迁移用的 `LEGACY_*` 常量保留了旧名，可在各安装都迁移过一次后的后续版本删除。
+
 
 ### 文档更正
 

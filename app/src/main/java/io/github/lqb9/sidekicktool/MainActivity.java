@@ -27,27 +27,16 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
-import java.text.DateFormat;
-import java.util.Date;
-
 import io.github.libxposed.service.XposedService;
 
 /**
  * Small module console. Feature-specific settings intentionally live in the in-host quick menu.
+ *
+ * <p>The runtime diagnostic is no longer received or exported here. It is rendered inside the
+ * host's own quick menu and copied to the clipboard from there, which keeps the module app out of
+ * the host's package-visibility picture and leaves no report on disk.</p>
  */
 public final class MainActivity extends Activity implements SidekickToolApp.ServiceStateListener {
-    public static final String EXTRA_DIAGNOSTIC_REPORT =
-            "io.github.lqb9.sidekicktool.extra.DIAGNOSTIC_REPORT";
-    private static final int REQUEST_EXPORT_DIAGNOSTIC = 1002;
-    private static final int MAX_DIAGNOSTIC_CHARS = 256 * 1024;
-    private static final int MIN_DIAGNOSTIC_SCHEMA = 2;
-    private static final int MAX_DIAGNOSTIC_SCHEMA = 4;
-    private static final String TARGET_PACKAGE = "com.tencent.wework";
     private static final String PROJECT_URL = "https://github.com/LQB9/sidekick-tool";
     private static final int TITLE_COLOR = Color.rgb(32, 38, 57);
     private static final int SUMMARY_COLOR = Color.rgb(100, 107, 125);
@@ -57,37 +46,23 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
     private static final int CARD_BORDER_COLOR = Color.rgb(228, 231, 239);
 
     private TextView informationView;
-    private Button exportDiagnosticButton;
     private Switch resolverSwitch;
     private Switch quickMenuSwitch;
     private boolean bindingPreferences;
     private XposedService currentService;
     private String frameworkStatus;
-    private String diagnosticStatus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        acceptTransferredDiagnostic(getIntent());
         frameworkStatus = getString(R.string.status_waiting);
-        diagnosticStatus = getString(R.string.diagnostic_missing);
         setContentView(createContent());
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        if (acceptTransferredDiagnostic(intent)) {
-            refreshLocalState();
-        }
     }
 
     @Override
     protected void onStart() {
         super.onStart();
         SidekickToolApp.addServiceStateListener(this, true);
-        refreshLocalState();
     }
 
     @Override
@@ -99,17 +74,6 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
     @Override
     public void onServiceStateChanged(XposedService service) {
         runOnUiThread(() -> bindService(service));
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQUEST_EXPORT_DIAGNOSTIC
-                && resultCode == RESULT_OK
-                && data != null
-                && data.getData() != null) {
-            exportDiagnostic(data.getData());
-        }
     }
 
     private View createContent() {
@@ -170,20 +134,11 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
         project.setOnClickListener(view -> openProject());
         page.addView(project, spaced());
 
-        exportDiagnosticButton = button(getString(R.string.export_diagnostic));
-        exportDiagnosticButton.setTextColor(ACCENT_DARK_COLOR);
-        exportDiagnosticButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        exportDiagnosticButton.setBackground(roundedRipple(
-                Color.rgb(232, 235, 248), Color.argb(44, 63, 81, 181), 11, 0, 0));
-        exportDiagnosticButton.setOnClickListener(view -> chooseDiagnosticDestination());
-        page.addView(exportDiagnosticButton, spaced());
-
         TextView privacy = text(getString(R.string.console_privacy_note), 13, Color.GRAY);
         privacy.setPadding(dp(2), dp(12), dp(2), dp(14));
         page.addView(privacy, matchWidth());
 
         setControlsEnabled(false);
-        refreshLocalState();
         return scroll;
     }
 
@@ -237,115 +192,6 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
         }
     }
 
-    private void chooseDiagnosticDestination() {
-        if (LocalDataStore.latestDiagnostic(this) == null) {
-            Toast.makeText(this, R.string.diagnostic_missing, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        try {
-            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("application/json");
-            intent.putExtra(
-                    Intent.EXTRA_TITLE,
-                    "sidekick-tool-runtime-diagnostic-" + System.currentTimeMillis() + ".json");
-            startActivityForResult(intent, REQUEST_EXPORT_DIAGNOSTIC);
-        } catch (RuntimeException error) {
-            Toast.makeText(
-                    this,
-                    getString(R.string.diagnostic_export_failed, describe(error)),
-                    Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void exportDiagnostic(Uri destination) {
-        String report = LocalDataStore.latestDiagnostic(this);
-        if (report == null) {
-            return;
-        }
-        try (OutputStream output = getContentResolver().openOutputStream(destination, "wt")) {
-            if (output == null) {
-                throw new IllegalStateException("Unable to open export destination");
-            }
-            output.write(report.getBytes(StandardCharsets.UTF_8));
-            Toast.makeText(this, R.string.diagnostic_exported, Toast.LENGTH_SHORT).show();
-        } catch (Exception error) {
-            Toast.makeText(
-                    this,
-                    getString(R.string.diagnostic_export_failed, error.getMessage()),
-                    Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void refreshLocalState() {
-        String report = LocalDataStore.latestDiagnostic(this);
-        if (exportDiagnosticButton != null) {
-            exportDiagnosticButton.setEnabled(true);
-            exportDiagnosticButton.setAlpha(report == null ? 0.72f : 1f);
-        }
-        if (report == null) {
-            diagnosticStatus = getString(R.string.diagnostic_missing);
-            renderInformation();
-            return;
-        }
-        try {
-            JSONObject json = new JSONObject(report);
-            String time = DateFormat.getDateTimeInstance().format(new Date(
-                    LocalDataStore.latestDiagnosticTime(this)));
-            int actual = json.optInt("actualHookCount", 0);
-            int expected = json.optInt("expectedHookCount", 0);
-            int disabledFeatures = countDisabledFeatures(json.optJSONArray("hookInstallations"));
-            diagnosticStatus = getString(
-                    R.string.diagnostic_console_summary,
-                    time,
-                    json.optString("targetVersionName", "?"),
-                    json.optLong("targetVersionCode", -1),
-                    actual,
-                    expected,
-                    disabledFeatures,
-                    json.optString("moduleVersion", "?"));
-        } catch (Exception error) {
-            diagnosticStatus = getString(R.string.diagnostic_invalid);
-        }
-        renderInformation();
-    }
-
-    private boolean acceptTransferredDiagnostic(Intent intent) {
-        if (intent == null) {
-            return false;
-        }
-        try {
-            String report = intent.getStringExtra(EXTRA_DIAGNOSTIC_REPORT);
-            intent.removeExtra(EXTRA_DIAGNOSTIC_REPORT);
-            if (report == null || report.length() > MAX_DIAGNOSTIC_CHARS) {
-                return false;
-            }
-            JSONObject json = new JSONObject(report);
-            int schema = json.optInt("schema");
-            if ((schema < MIN_DIAGNOSTIC_SCHEMA || schema > MAX_DIAGNOSTIC_SCHEMA)
-                    || !TARGET_PACKAGE.equals(json.optString("targetPackage"))) {
-                return false;
-            }
-            LocalDataStore.saveDiagnostic(this, report);
-            return true;
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    private int countDisabledFeatures(JSONArray installations) {
-        if (installations == null) {
-            return 0;
-        }
-        int count = 0;
-        for (int index = 0; index < installations.length(); index++) {
-            JSONObject installation = installations.optJSONObject(index);
-            if (installation != null && !installation.optBoolean("success", false)) {
-                count++;
-            }
-        }
-        return count;
-    }
 
     private void renderInformation() {
         if (informationView == null) {
@@ -354,8 +200,7 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
         informationView.setText(getString(
                 R.string.console_information,
                 BuildConfig.VERSION_NAME,
-                frameworkStatus,
-                diagnosticStatus));
+                frameworkStatus));
     }
 
     private void applySystemBarInsets(ScrollView scroll, LinearLayout page) {

@@ -4,7 +4,10 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 public final class ResolutionCache {
-    private static final String FILE_NAME = "sidekick-tool.resolver.cache.v10";
+    // Generic name on purpose: this store lives in the hooked target's own private
+    // directory, where any code in that process can list the preference names.
+    private static final String FILE_NAME = "local.resolver_cache.v10";
+    private static final String LEGACY_FILE_NAME = "sidekick-tool.resolver.cache.v10";
     private static final String SCHEMA = "10";
 
     private final SharedPreferences preferences;
@@ -51,5 +54,17 @@ public final class ResolutionCache {
 
     private String key(String featureId) {
         return namespace + featureId;
+    }
+
+    /**
+     * Drops the pre-1.0.2 store. It is only a cache, so discarding it costs one extra
+     * scan and avoids leaving a self-naming file in the target's private directory.
+     */
+    public static void deleteLegacyStore(Context context) {
+        try {
+            context.deleteSharedPreferences(LEGACY_FILE_NAME);
+        } catch (RuntimeException ignored) {
+            // Best effort.
+        }
     }
 }

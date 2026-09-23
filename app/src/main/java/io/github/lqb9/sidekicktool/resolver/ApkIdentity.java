@@ -12,7 +12,11 @@ import java.util.Collections;
 import java.util.List;
 
 public final class ApkIdentity {
-    private static final String FINGERPRINT_CACHE = "sidekick-tool.apk.content-digests.v1";
+    // Generic name on purpose: this store lives in the hooked target's own private
+    // directory, where any code in that process can list the preference names.
+    private static final String FINGERPRINT_CACHE = "local.apk_digests.v1";
+    private static final String LEGACY_FINGERPRINT_CACHE =
+            "sidekick-tool.apk.content-digests.v1";
 
     private final String packageName;
     private final long versionCode;
@@ -139,5 +143,17 @@ public final class ApkIdentity {
 
     public String cacheNamespace() {
         return packageName + ":" + versionCode + ":" + fingerprint;
+    }
+
+    /**
+     * Drops the pre-1.0.2 digest store. It is only a cache, so discarding it costs one
+     * extra round of hashing and avoids leaving a self-naming file behind.
+     */
+    public static void deleteLegacyStore(Context context) {
+        try {
+            context.deleteSharedPreferences(LEGACY_FINGERPRINT_CACHE);
+        } catch (RuntimeException ignored) {
+            // Best effort.
+        }
     }
 }

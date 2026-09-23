@@ -31,7 +31,10 @@ final class RuntimeDiagnosticReport {
             String fatalError,
             SharedPreferences preferences) throws Exception {
         JSONObject root = new JSONObject();
-        root.put("schema", 4);
+        // 5: the two report-time fields were renamed to renderedAtEpochMs /
+        // configurationAtRender now that the report is rendered in place instead of
+        // being transferred to the module app.
+        root.put("schema", 5);
         root.put("generatedAtEpochMs", System.currentTimeMillis());
         root.put("moduleVersion", BuildConfig.VERSION_NAME);
         root.put("moduleVersionCode", BuildConfig.VERSION_CODE);
@@ -115,6 +118,11 @@ final class RuntimeDiagnosticReport {
         return root.toString(2);
     }
 
+    /**
+     * Adds the state that is only meaningful at the moment the report is shown, which
+     * is now the only moment it leaves the process: the report stays in memory and is
+     * rendered on demand inside the host's quick menu.
+     */
     static String withLiveState(
             String report,
             Context context,
@@ -124,8 +132,8 @@ final class RuntimeDiagnosticReport {
         }
         try {
             JSONObject root = new JSONObject(report);
-            root.put("transferredAtEpochMs", System.currentTimeMillis());
-            root.put("configurationAtTransfer", configuration(context, preferences));
+            root.put("renderedAtEpochMs", System.currentTimeMillis());
+            root.put("configurationAtRender", configuration(context, preferences));
             root.put("photoReplacementRuntime", PhotoReplacementTelemetry.snapshot(
                     context, preferences));
             return root.toString(2);
@@ -196,7 +204,16 @@ final class RuntimeDiagnosticReport {
         }
     }
 
-    static void publish(Context context, String report) {
-        HookProcessStorage.saveDiagnostic(context, report);
+    // Held in memory only. The report used to be written into the host's own private
+    // directory and then handed to the module app through a cross-app activity start;
+    // both left a discoverable trace on the device. The quick menu renders it instead.
+    private static volatile String latest;
+
+    static void hold(String report) {
+        latest = report;
+    }
+
+    static String latest() {
+        return latest;
     }
 }
