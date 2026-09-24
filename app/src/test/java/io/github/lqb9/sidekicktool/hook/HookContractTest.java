@@ -21,7 +21,9 @@ import io.github.lqb9.sidekicktool.resolver.FeatureCatalog;
  * <p>First, the per-feature hook budget. {@code docs/architecture.md} claimed 38
  * total after the code had already moved to 45, and the mismatch survived a
  * release; asserting the numbers here makes that drift impossible to reintroduce
- * silently.</p>
+ * silently. The total is deliberately unchanged while the distribution moved:
+ * {@code anti_revoke} gave up its badge hook and {@code wifi_identity} gained the
+ * scan-list repair, so 45 still holds and the pin below is what proves it.</p>
  *
  * <p>Second, {@link HookInstallResult#successful()} is the single gate behind
  * "requested hooks installed", and the diagnostic report aggregates it. A result
@@ -36,12 +38,12 @@ public final class HookContractTest {
     static {
         EXPECTED.put(FeatureCatalog.SYSTEM_LOCATION, 3);
         EXPECTED.put(FeatureCatalog.TENCENT_LOCATION, 6);
-        EXPECTED.put(FeatureCatalog.WIFI_IDENTITY, 4);
+        EXPECTED.put(FeatureCatalog.WIFI_IDENTITY, 5);
         EXPECTED.put(FeatureCatalog.QUICK_MENU, 9);
         EXPECTED.put(FeatureCatalog.CHAT_WATERMARK, 1);
         EXPECTED.put(FeatureCatalog.PHOTO_REPLACEMENT, 8);
         EXPECTED.put(FeatureCatalog.READ_RECEIPT_GUARD, 7);
-        EXPECTED.put(FeatureCatalog.ANTI_REVOKE, 4);
+        EXPECTED.put(FeatureCatalog.ANTI_REVOKE, 3);
         EXPECTED.put(FeatureCatalog.TABLET_MODE, 2);
         EXPECTED.put(FeatureCatalog.VOICE_FORWARD, 1);
     }

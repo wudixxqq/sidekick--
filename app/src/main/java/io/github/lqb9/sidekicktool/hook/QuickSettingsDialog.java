@@ -12,8 +12,6 @@ import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.graphics.RenderEffect;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -22,8 +20,6 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
-import android.view.Window;
-import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -76,7 +72,6 @@ final class QuickSettingsDialog {
     private Switch antiRevoke;
     private Switch receipt;
     private Switch voice;
-    private Switch blur;
     private Switch tablet;
     private LinearLayout locationDetails;
     private LinearLayout photoDetails;
@@ -137,12 +132,8 @@ final class QuickSettingsDialog {
                 .setView(scroll)
                 .setNegativeButton("关闭", null)
                 .create();
-        dialog.setOnShowListener(ignored -> {
-            active = new WeakReference<>(this);
-            applyBlur();
-        });
+        dialog.setOnShowListener(ignored -> active = new WeakReference<>(this));
         dialog.setOnDismissListener(ignored -> {
-            clearActivityBlur();
             if (active.get() == this) {
                 active.clear();
             }
@@ -216,7 +207,7 @@ final class QuickSettingsDialog {
         antiRevoke = addDescribedSwitch(
                 chatDetails,
                 "撤回消息保留",
-                "保留原消息并显示“已撤回”",
+                "撤回的消息不再从列表中消失",
                 FeaturePreferences.KEY_ANTI_REVOKE);
         receipt = addDescribedSwitch(
                 chatDetails,
@@ -241,11 +232,6 @@ final class QuickSettingsDialog {
         LinearLayout interfaceCard = card();
         interfaceHeader = expandableHeader();
         interfaceDetails = detailGroup();
-        blur = addDescribedSwitch(
-                interfaceDetails,
-                "企业背景模糊",
-                "打开模块设置时模糊企业微信背景",
-                FeaturePreferences.KEY_BACKGROUND_BLUR);
         tablet = addDescribedSwitch(
                 interfaceDetails,
                 "平板模式模拟",
@@ -275,10 +261,6 @@ final class QuickSettingsDialog {
                 this::updateChatHeader);
         bindSwitch(voice, FeaturePreferences.KEY_VOICE_FORWARD, "语音消息转发",
                 this::updateChatHeader);
-        bindSwitch(blur, FeaturePreferences.KEY_BACKGROUND_BLUR, "企业背景模糊", () -> {
-            updateInterfaceHeader();
-            applyBlur();
-        });
         bindSwitch(tablet, FeaturePreferences.KEY_TABLET_MODE, "平板模式模拟",
                 this::updateInterfaceHeader);
 
@@ -315,8 +297,8 @@ final class QuickSettingsDialog {
     private void addDiagnosticButton() {
         String report = RuntimeDiagnosticReport.latest();
         String label = report == null || report.isBlank()
-                ? "● 正在检测　查看诊断  ›"
-                : "● 检测完成　查看诊断  ›";
+                ? "● 正在检测　诊断中心  ›"
+                : "● 检测完成　诊断中心  ›";
         Button button = button(label);
         button.setTextSize(13);
         button.setTextColor(DIAGNOSTIC_TEXT_COLOR);
@@ -726,13 +708,14 @@ final class QuickSettingsDialog {
     }
 
     /**
-     * Renders the runtime diagnostic in place.
+     * Renders the diagnostic centre in place.
      *
      * <p>It is shown here rather than written to disk or handed to the module app:
      * both of those left something the host could enumerate — a self-naming
      * preferences entry inside its own private directory, and a cross-application
      * activity start that required the module app to stay visible to the host.
-     * Copying to the clipboard keeps the report retrievable without either.</p>
+     * Copying to the clipboard keeps both the panel text and the underlying report
+     * retrievable without either.</p>
      */
     private void showDiagnostic() {
         String report = RuntimeDiagnosticReport.latest();
@@ -743,19 +726,42 @@ final class QuickSettingsDialog {
         String rendered = RuntimeDiagnosticReport.withLiveState(
                 report, activity, preferences);
         TextView body = new TextView(activity);
-        body.setText(rendered);
-        body.setTextSize(10);
+        body.setText(DiagnosticPanel.render(rendered));
+        body.setTextSize(11);
         body.setTextIsSelectable(true);
         body.setTypeface(Typeface.MONOSPACE);
         body.setPadding(dp(12), dp(8), dp(12), dp(8));
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(body);
         new AlertDialog.Builder(activity)
-                .setTitle("运行诊断")
+                .setTitle("诊断中心 V" + BuildConfig.VERSION_NAME)
                 .setView(scroll)
-                .setPositiveButton("复制", (ignored, which) -> copyDiagnostic(rendered))
+                .setNeutralButton("复制", (ignored, which) -> copyDiagnostic(rendered))
                 .setNegativeButton("关闭", null)
+                .setPositiveButton("重新检测", (ignored, which) -> requestRecheck())
                 .show();
+    }
+
+    /**
+     * Re-runs resolution in the background and reopens the panel when it finishes.
+     *
+     * <p>Only resolution is repeated. The hooks installed during startup stay exactly
+     * as they are, so this verifies that every descriptor still loads and still passes
+     * its relationship validation in this process rather than re-attaching anything.</p>
+     */
+    private void requestRecheck() {
+        boolean started = CompatibilityCoordinator.recheck(
+                activity,
+                preferences,
+                () -> {
+                    if (!activity.isFinishing()) {
+                        showDiagnostic();
+                    }
+                });
+        Toast.makeText(
+                activity,
+                started ? "正在重新检测…" : "检测正在进行中",
+                Toast.LENGTH_SHORT).show();
     }
 
     private void copyDiagnostic(String report) {
@@ -847,10 +853,11 @@ final class QuickSettingsDialog {
     }
 
     private void updateInterfaceHeader() {
-        int count = checked(blur) + checked(tablet);
+        // No counter here any more: the group holds a single switch since the
+        // background-blur option was dropped, and "1/1" reads like noise.
         String arrow = interfaceDetails != null
                 && interfaceDetails.getVisibility() == View.VISIBLE ? "⌄" : "›";
-        interfaceHeader.setText("界面兼容设置　" + count + "/2　" + arrow);
+        interfaceHeader.setText("界面兼容设置　" + arrow);
     }
 
     private static int checked(Switch control) {
@@ -867,49 +874,6 @@ final class QuickSettingsDialog {
             return;
         }
         showMessage(label + "未持久化", result.message(label));
-    }
-
-    private void applyBlur() {
-        if (dialog == null) {
-            return;
-        }
-        boolean enabled = blur != null && blur.isChecked();
-        Window dialogWindow = dialog.getWindow();
-        if (dialogWindow != null) {
-            dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            dialogWindow.setDimAmount(enabled ? 0.25f : 0.32f);
-        }
-        if (Build.VERSION.SDK_INT >= 31) {
-            try {
-                Api31Blur.apply(activity, enabled);
-            } catch (RuntimeException | LinkageError ignored) {
-                clearActivityBlur();
-            }
-        }
-    }
-
-    private void clearActivityBlur() {
-        if (Build.VERSION.SDK_INT >= 31) {
-            try {
-                Api31Blur.apply(activity, false);
-            } catch (RuntimeException | LinkageError ignored) {
-                // Never leave dialog cleanup capable of affecting the host process.
-            }
-        }
-    }
-
-    private static final class Api31Blur {
-        private Api31Blur() {
-        }
-
-        @android.annotation.TargetApi(Build.VERSION_CODES.S)
-        static void apply(Activity activity, boolean enabled) {
-            View decor = activity.getWindow().getDecorView();
-            RenderEffect effect = enabled
-                    ? RenderEffect.createBlurEffect(48f, 48f, Shader.TileMode.CLAMP)
-                    : null;
-            decor.setRenderEffect(effect);
-        }
     }
 
     private void showMessage(String title, String message) {

@@ -9,6 +9,7 @@ import java.util.Set;
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 import io.github.lqb9.sidekicktool.FeaturePreferences;
+import io.github.lqb9.sidekicktool.resolver.FeatureCatalog;
 import io.github.lqb9.sidekicktool.resolver.ResolvedFeature;
 
 final class VoiceForwardHook {
@@ -44,6 +45,7 @@ final class VoiceForwardHook {
                     if (value instanceof Number
                             && FORWARDABLE_CONTENT_TYPES.contains(
                                     ((Number) value).intValue())) {
+                        RuntimeTally.hit(FeatureCatalog.VOICE_FORWARD);
                         return Boolean.TRUE;
                     }
                 } catch (ReflectiveOperationException | RuntimeException ignored) {

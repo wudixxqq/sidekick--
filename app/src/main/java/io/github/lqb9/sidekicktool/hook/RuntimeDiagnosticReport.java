@@ -31,10 +31,11 @@ final class RuntimeDiagnosticReport {
             String fatalError,
             SharedPreferences preferences) throws Exception {
         JSONObject root = new JSONObject();
-        // 5: the two report-time fields were renamed to renderedAtEpochMs /
-        // configurationAtRender now that the report is rendered in place instead of
-        // being transferred to the module app.
-        root.put("schema", 5);
+        // 6: adds the runtime hit counts, the substitution samples, the Wi-Fi field /
+        // scan-consistency notes and the in-memory log tail. Everything that the panel
+        // shows now comes from one document, so the panel and the copied report can
+        // never disagree.
+        root.put("schema", 6);
         root.put("generatedAtEpochMs", System.currentTimeMillis());
         root.put("moduleVersion", BuildConfig.VERSION_NAME);
         root.put("moduleVersionCode", BuildConfig.VERSION_CODE);
@@ -115,6 +116,7 @@ final class RuntimeDiagnosticReport {
                         && everyFeatureResolved
                         && everyInstallVerified
                         && expectedTotal == actualTotal);
+        runtimeState(root);
         return root.toString(2);
     }
 
@@ -136,10 +138,42 @@ final class RuntimeDiagnosticReport {
             root.put("configurationAtRender", configuration(context, preferences));
             root.put("photoReplacementRuntime", PhotoReplacementTelemetry.snapshot(
                     context, preferences));
+            runtimeState(root);
             return root.toString(2);
         } catch (Exception | LinkageError ignored) {
             return report;
         }
+    }
+
+    /**
+     * The part of the report that keeps moving after the resolver pass has ended: how
+     * often each hook actually substituted a value, the last value it substituted, the
+     * Wi-Fi consistency findings, and the tail of the in-memory log.
+     */
+    private static void runtimeState(JSONObject root) throws Exception {
+        JSONObject hits = new JSONObject();
+        for (Map.Entry<String, Long> entry : RuntimeTally.allHits().entrySet()) {
+            hits.put(entry.getKey(), entry.getValue());
+        }
+        root.put("runtimeHits", hits);
+
+        JSONObject samples = new JSONObject();
+        for (Map.Entry<String, String> entry : RuntimeTally.allSamples().entrySet()) {
+            samples.put(entry.getKey(), entry.getValue());
+        }
+        root.put("runtimeSamples", samples);
+
+        JSONObject notes = new JSONObject();
+        for (Map.Entry<String, String> entry : RuntimeTally.allNotes().entrySet()) {
+            notes.put(entry.getKey(), entry.getValue());
+        }
+        root.put("runtimeNotes", notes);
+
+        JSONArray log = new JSONArray();
+        for (String line : DiagnosticLog.lines()) {
+            log.put(line);
+        }
+        root.put("recentLog", log);
     }
 
     private static JSONObject configuration(
@@ -162,10 +196,22 @@ final class RuntimeDiagnosticReport {
                     preferences, FeaturePreferences.KEY_QUICK_MENU, true));
             value.put("locationEnabled", enabled(
                     preferences, FeaturePreferences.KEY_LOCATION_SPOOF, false));
-            value.put("locationProfileComplete", LocationProfile.read(preferences) != null);
+            LocationProfile location = LocationProfile.read(preferences);
+            value.put("locationProfileComplete", location != null);
+            if (location != null) {
+                value.put("configuredLatitude", Double.toString(location.latitude()));
+                value.put("configuredLongitude", Double.toString(location.longitude()));
+                value.put("configuredPlaceName", location.name());
+            }
             value.put("wifiEnabled", enabled(
                     preferences, FeaturePreferences.KEY_WIFI_SPOOF, false));
-            value.put("wifiProfileComplete", WifiProfile.read(preferences) != null);
+            WifiProfile wifi = WifiProfile.read(preferences);
+            value.put("wifiProfileComplete", wifi != null);
+            if (wifi != null) {
+                value.put("configuredSsid", wifi.ssid());
+                value.put("configuredBssid", wifi.bssid());
+                value.put("configuredMac", wifi.mac());
+            }
             value.put("watermarkEnabled", enabled(
                     preferences, FeaturePreferences.KEY_CHAT_WATERMARK, false));
             value.put("photoEnabled", enabled(

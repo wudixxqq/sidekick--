@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 import io.github.lqb9.sidekicktool.FeaturePreferences;
+import io.github.lqb9.sidekicktool.resolver.FeatureCatalog;
 import io.github.lqb9.sidekicktool.resolver.ResolvedFeature;
 
 final class TabletModeHook {
@@ -18,9 +19,14 @@ final class TabletModeHook {
             ResolvedFeature feature,
             ClassLoader classLoader,
             SharedPreferences preferences) {
-        XposedInterface.Hooker hooker = chain ->
-                PreferenceChecks.enabled(preferences, FeaturePreferences.KEY_TABLET_MODE)
-                        ? Boolean.TRUE : chain.proceed();
+        XposedInterface.Hooker hooker = chain -> {
+            if (!PreferenceChecks.enabled(
+                    preferences, FeaturePreferences.KEY_TABLET_MODE)) {
+                return chain.proceed();
+            }
+            RuntimeTally.hit(FeatureCatalog.TABLET_MODE);
+            return Boolean.TRUE;
+        };
         LinkedHashMap<String, XposedInterface.Hooker> hookers = new LinkedHashMap<>();
         hookers.put("application", hooker);
         hookers.put("service", hooker);

@@ -10,6 +10,7 @@ import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 import io.github.lqb9.sidekicktool.FeaturePreferences;
 import io.github.lqb9.sidekicktool.LocationProfile;
+import io.github.lqb9.sidekicktool.resolver.FeatureCatalog;
 import io.github.lqb9.sidekicktool.resolver.ResolvedFeature;
 
 final class SystemLocationHook {
@@ -36,15 +37,26 @@ final class SystemLocationHook {
             replacement.setAccuracy(100.0f);
             replacement.setTime(System.currentTimeMillis());
             replacement.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
+            RuntimeTally.sample(
+                    FeatureCatalog.SYSTEM_LOCATION,
+                    DiagnosticPanel.coordinates(profile.latitude(), profile.longitude()));
             return replacement;
         };
         XposedInterface.Hooker latitude = chain -> {
             LocationProfile profile = activeProfile(preferences);
-            return profile == null ? chain.proceed() : profile.latitude();
+            if (profile == null) {
+                return chain.proceed();
+            }
+            RuntimeTally.hit(FeatureCatalog.SYSTEM_LOCATION);
+            return profile.latitude();
         };
         XposedInterface.Hooker longitude = chain -> {
             LocationProfile profile = activeProfile(preferences);
-            return profile == null ? chain.proceed() : profile.longitude();
+            if (profile == null) {
+                return chain.proceed();
+            }
+            RuntimeTally.hit(FeatureCatalog.SYSTEM_LOCATION);
+            return profile.longitude();
         };
         LinkedHashMap<String, XposedInterface.Hooker> hookers = new LinkedHashMap<>();
         hookers.put("last_known", lastKnown);

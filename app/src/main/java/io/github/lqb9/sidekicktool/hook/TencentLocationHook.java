@@ -18,6 +18,7 @@ import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 import io.github.lqb9.sidekicktool.FeaturePreferences;
 import io.github.lqb9.sidekicktool.LocationProfile;
+import io.github.lqb9.sidekicktool.resolver.FeatureCatalog;
 import io.github.lqb9.sidekicktool.resolver.ResolvedFeature;
 import io.github.lqb9.sidekicktool.resolver.ResolvedMethod;
 
@@ -240,8 +241,12 @@ final class TencentLocationHook {
             }
             switch (method.getName()) {
                 case "getLatitude":
+                    RuntimeTally.sample(
+                            FeatureCatalog.TENCENT_LOCATION,
+                            DiagnosticPanel.coordinates(profile.latitude(), profile.longitude()));
                     return profile.latitude();
                 case "getLongitude":
+                    RuntimeTally.hit(FeatureCatalog.TENCENT_LOCATION);
                     return profile.longitude();
                 case "getName":
                     return profile.name();

@@ -24,7 +24,9 @@ public final class FeaturePreferences {
     public static final String KEY_WIFI_MAC = "wifi.mac";
     public static final String KEY_WIFI_HISTORY = "wifi.history";
 
-    public static final String KEY_BACKGROUND_BLUR = "ui.background_blur";
+    // "ui.background_blur" is gone. It put a RenderEffect on the host activity's own
+    // decor view, which is a modification of the target's view tree that outlives the
+    // dialog and has no counterpart in an unmodified client.
 
     private FeaturePreferences() {
     }
@@ -39,8 +41,7 @@ public final class FeaturePreferences {
                 || KEY_HIDE_READ_RECEIPT.equals(key)
                 || KEY_ANTI_REVOKE.equals(key)
                 || KEY_TABLET_MODE.equals(key)
-                || KEY_VOICE_FORWARD.equals(key)
-                || KEY_BACKGROUND_BLUR.equals(key);
+                || KEY_VOICE_FORWARD.equals(key);
     }
 
     public static boolean isStringKey(String key) {

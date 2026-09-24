@@ -45,6 +45,12 @@ public final class PlatformFeatureCatalog {
             Map<String, ResolvedMethod> methods = new LinkedHashMap<>();
             methods.put("getConnectionInfo", ResolvedMethod.from(
                     WifiManager.class.getDeclaredMethod("getConnectionInfo")));
+            // The scan list has to agree with the connection, otherwise the substituted
+            // identity is contradicted by the device's own surroundings: a client that
+            // is connected to an access point that appears in no scan result is
+            // impossible on an unmodified framework.
+            methods.put("getScanResults", ResolvedMethod.from(
+                    WifiManager.class.getDeclaredMethod("getScanResults")));
             for (String name : List.of("getSSID", "getBSSID", "getMacAddress")) {
                 Method method = WifiInfo.class.getDeclaredMethod(name);
                 methods.put(name, ResolvedMethod.from(method));

@@ -2,6 +2,8 @@ package io.github.lqb9.sidekicktool.hook;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -22,7 +24,9 @@ import io.github.lqb9.sidekicktool.resolver.ResolverEngine;
 
 final class CompatibilityCoordinator {
     private static final String TAG = "sidekick-tool";
+    private static final String SCOPE = "Resolver";
     private static final AtomicBoolean STARTED = new AtomicBoolean();
+    private static final AtomicBoolean RE_CHECKING = new AtomicBoolean();
 
     /**
      * How long a resolver pass may run before a stall warning is logged. Set well
@@ -30,6 +34,17 @@ final class CompatibilityCoordinator {
      * DEX, so on a slow device it stays quiet and only a genuine stall trips it.
      */
     private static final long RESOLVER_STALL_WARNING_MS = 90_000L;
+
+    // Everything the first pass produced, kept so the panel can rebuild the report
+    // without re-installing anything. Hooks are not idempotent: a second install
+    // transaction would stack a duplicate hook on every method the first one touched.
+    private static volatile XposedModule moduleRef;
+    private static volatile ClassLoader classLoaderRef;
+    private static volatile ApkIdentity identityRef;
+    private static volatile Map<String, ResolutionOutcome> outcomesRef = Map.of();
+    private static volatile List<HookInstallResult> hookResultsRef = List.of();
+    private static volatile String fatalErrorRef;
+    private static volatile long durationRef;
 
     private CompatibilityCoordinator() {
     }
@@ -42,6 +57,8 @@ final class CompatibilityCoordinator {
         if (!STARTED.compareAndSet(false, true)) {
             return;
         }
+        moduleRef = module;
+        classLoaderRef = targetClassLoader;
         // Move any pre-1.0.2 storage onto the generic names before anything reads it,
         // and drop the two pre-1.0.2 caches outright: they are rebuildable, so deleting
         // them is cheaper than migrating them and leaves nothing self-naming behind.
@@ -53,7 +70,7 @@ final class CompatibilityCoordinator {
                     HookProcessStorage.featurePreferences(context));
         }
         if (!resolverEnabled(featurePreferences)) {
-            module.log(Log.INFO, TAG, "Automatic compatibility scan is disabled");
+            log(module, Log.INFO, "Automatic compatibility scan is disabled");
             return;
         }
 
@@ -73,8 +90,8 @@ final class CompatibilityCoordinator {
      * <p>Observation only: the pass is never interrupted or preempted. A pass that
      * overruns has already installed some hooks, so aborting it part-way would
      * trade a slow start for a partially installed feature set. The warning exists
-     * because the local diagnostic is written only after the pass ends, which
-     * leaves a stalled pass otherwise completely silent.</p>
+     * because the local diagnostic is built only after the pass ends, which leaves a
+     * stalled pass otherwise completely silent.</p>
      */
     private static void watchForStall(XposedModule module, Thread worker) {
         Thread watchdog = new Thread(() -> {
@@ -85,12 +102,10 @@ final class CompatibilityCoordinator {
                 return;
             }
             if (worker.isAlive()) {
-                module.log(
-                        Log.WARN,
-                        TAG,
-                        "Resolver pass still running after " + RESOLVER_STALL_WARNING_MS
-                                + " ms; it is left running, and no local diagnostic is written "
-                                + "until it finishes");
+                log(module, Log.WARN, "Resolver pass still running after "
+                        + RESOLVER_STALL_WARNING_MS
+                        + " ms; it is left running, and no local diagnostic is built "
+                        + "until it finishes");
             }
         }, "sidekick-tool-Resolver-Watchdog");
         watchdog.setDaemon(true);
@@ -109,13 +124,11 @@ final class CompatibilityCoordinator {
         String fatalError = null;
         try {
             identity = ApkIdentity.from(context);
-            module.log(
-                    Log.INFO,
-                    TAG,
-                    "Resolver scan starting: versionCode=" + identity.versionCode()
-                            + ", sources=" + identity.sourcePaths().size()
-                            + ", APK content fingerprint="
-                            + identity.fingerprint().substring(0, 12));
+            log(module, Log.INFO, "Resolver scan starting: versionCode="
+                    + identity.versionCode()
+                    + ", sources=" + identity.sourcePaths().size()
+                    + ", APK content fingerprint="
+                    + identity.fingerprint().substring(0, 12));
             ResolverEngine engine = new ResolverEngine(
                     identity,
                     new ResolutionCache(context, identity),
@@ -124,9 +137,7 @@ final class CompatibilityCoordinator {
             outcomes.putAll(engine.resolveAll(FeatureCatalog.resolvers()));
 
             for (ResolutionOutcome outcome : outcomes.values()) {
-                module.log(
-                        outcome.isResolved() ? Log.INFO : Log.WARN,
-                        TAG,
+                log(module, outcome.isResolved() ? Log.INFO : Log.WARN,
                         "Resolver " + outcome.featureId() + " => "
                                 + outcome.status() + ", candidates="
                                 + outcome.candidateCount() + " (" + outcome.detail() + ")");
@@ -144,30 +155,111 @@ final class CompatibilityCoordinator {
             }
         } catch (Exception | LinkageError error) {
             fatalError = describe(error);
-            module.log(Log.ERROR, TAG, "Compatibility startup failed safely", error);
+            log(module, Log.ERROR, "Compatibility startup failed safely", error);
         } finally {
             long duration = SystemClock.elapsedRealtime() - startedAt;
-            module.log(Log.INFO, TAG, "Resolver/install pass finished safely in "
+            log(module, Log.INFO, "Resolver/install pass finished safely in "
                     + duration + " ms");
+            identityRef = identity;
+            outcomesRef = outcomes;
+            hookResultsRef = List.copyOf(hookResults);
+            fatalErrorRef = fatalError;
+            durationRef = duration;
             if (identity != null) {
                 try {
-                    String report = RuntimeDiagnosticReport.create(
+                    RuntimeDiagnosticReport.hold(RuntimeDiagnosticReport.create(
                             context,
                             identity,
                             duration,
                             outcomes,
                             hookResults,
                             fatalError,
-                            featurePreferences);
-                    RuntimeDiagnosticReport.hold(report);
-                    module.log(
-                            Log.INFO,
-                            TAG,
+                            featurePreferences));
+                    log(module, Log.INFO,
                             "Runtime diagnostic held in memory; nothing written to disk");
                 } catch (Exception | LinkageError error) {
-                    module.log(Log.WARN, TAG, "Unable to build the runtime diagnostic", error);
+                    log(module, Log.WARN, "Unable to build the runtime diagnostic", error);
                 }
             }
+        }
+    }
+
+    /**
+     * Re-runs resolution against the APK that is already open and rebuilds the held
+     * report, which is what the panel's 重新检测 button calls.
+     *
+     * <p>Only resolution is repeated. Installing again is not safe: the first pass's
+     * hooks are still attached, and a second transaction would stack a duplicate on
+     * every method it touched. Cached descriptors are re-validated by loading them
+     * against the live class loader, so a pass that returns the same answer has still
+     * proved that every descriptor is reachable in this process.</p>
+     *
+     * @return false when a re-check is already running, or when the first pass has not
+     *     produced anything to re-check yet
+     */
+    static boolean recheck(Context context, SharedPreferences preferences, Runnable onFinished) {
+        if (!RE_CHECKING.compareAndSet(false, true)) {
+            return false;
+        }
+        XposedModule module = moduleRef;
+        ApkIdentity identity = identityRef;
+        ClassLoader classLoader = classLoaderRef;
+        if (module == null || identity == null || classLoader == null) {
+            RE_CHECKING.set(false);
+            return false;
+        }
+        Thread worker = new Thread(() -> {
+            try {
+                log(module, Log.INFO, "Re-check starting: re-validating every descriptor");
+                Map<String, ResolutionOutcome> outcomes =
+                        new LinkedHashMap<>(PlatformFeatureCatalog.resolve());
+                outcomes.putAll(new ResolverEngine(
+                        identity,
+                        new ResolutionCache(context, identity),
+                        classLoader).resolveAll(FeatureCatalog.resolvers()));
+                int resolved = 0;
+                for (ResolutionOutcome outcome : outcomes.values()) {
+                    log(module, outcome.isResolved() ? Log.INFO : Log.WARN,
+                            "Re-check " + outcome.featureId() + " => " + outcome.status()
+                                    + ", candidates=" + outcome.candidateCount());
+                    if (outcome.isResolved()) {
+                        resolved++;
+                    }
+                }
+                outcomesRef = outcomes;
+                rebuildReport(context, preferences);
+                log(module, Log.INFO, "Re-check finished: " + resolved + "/"
+                        + FeatureCatalog.featureIds().size() + " features resolved");
+            } catch (Exception | LinkageError error) {
+                log(module, Log.ERROR, "Re-check failed safely", error);
+            } finally {
+                RE_CHECKING.set(false);
+                if (onFinished != null) {
+                    new Handler(Looper.getMainLooper()).post(onFinished);
+                }
+            }
+        }, "sidekick-tool-Recheck");
+        worker.setDaemon(true);
+        worker.start();
+        return true;
+    }
+
+    private static void rebuildReport(Context context, SharedPreferences preferences) {
+        ApkIdentity identity = identityRef;
+        if (identity == null) {
+            return;
+        }
+        try {
+            RuntimeDiagnosticReport.hold(RuntimeDiagnosticReport.create(
+                    context,
+                    identity,
+                    durationRef,
+                    outcomesRef,
+                    hookResultsRef,
+                    fatalErrorRef,
+                    preferences));
+        } catch (Exception | LinkageError error) {
+            log(moduleRef, Log.WARN, "Unable to rebuild the runtime diagnostic", error);
         }
     }
 
@@ -238,17 +330,13 @@ final class CompatibilityCoordinator {
         }
         results.add(result);
         if (result.successful()) {
-            module.log(
-                    Log.INFO,
-                    TAG,
+            log(module, Log.INFO,
                     "Hook install verified: feature=" + result.featureId()
                             + ", actual/expected=" + result.actualHookCount()
                             + "/" + result.expectedHookCount()
                             + ", descriptors=" + result.installedDescriptors());
         } else {
-            module.log(
-                    Log.ERROR,
-                    TAG,
+            log(module, Log.ERROR,
                     "Hook install rolled back: feature=" + result.featureId()
                             + ", actual/expected=" + result.actualHookCount()
                             + "/" + result.expectedHookCount()
@@ -264,7 +352,7 @@ final class CompatibilityCoordinator {
             return 3;
         }
         if (FeatureCatalog.WIFI_IDENTITY.equals(featureId)) {
-            return 4;
+            return 5;
         }
         if (FeatureCatalog.TENCENT_LOCATION.equals(featureId)) {
             return 6;
@@ -276,7 +364,7 @@ final class CompatibilityCoordinator {
             return 7;
         }
         if (FeatureCatalog.ANTI_REVOKE.equals(featureId)) {
-            return 4;
+            return 3;
         }
         if (FeatureCatalog.TABLET_MODE.equals(featureId)) {
             return 2;
@@ -285,6 +373,31 @@ final class CompatibilityCoordinator {
             return 8;
         }
         return 1;
+    }
+
+    /**
+     * Logs to the framework and to the in-memory diagnostic log in one step.
+     *
+     * <p>The two destinations have different fates on purpose: the framework log is
+     * what a developer reads through LSPosed, the in-memory log is what the panel can
+     * still show on a device where nothing else is reachable. Neither one may throw
+     * into a hook.</p>
+     */
+    private static void log(XposedModule module, int priority, String message) {
+        DiagnosticLog.record(SCOPE, message);
+        if (module == null) {
+            return;
+        }
+        try {
+            module.log(priority, TAG, message);
+        } catch (RuntimeException | LinkageError ignored) {
+            // A lost log line is never worth affecting the target process.
+        }
+    }
+
+    private static void log(
+            XposedModule module, int priority, String message, Throwable error) {
+        log(module, priority, message + " -> " + describe(error));
     }
 
     private static String describe(Throwable error) {

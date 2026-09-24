@@ -10,6 +10,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Toast;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -20,6 +21,7 @@ import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 import io.github.lqb9.sidekicktool.FeaturePreferences;
 import io.github.lqb9.sidekicktool.LocationProfile;
+import io.github.lqb9.sidekicktool.resolver.FeatureCatalog;
 import io.github.lqb9.sidekicktool.resolver.ResolvedFeature;
 
 final class QuickMenuHook {
@@ -99,13 +101,47 @@ final class QuickMenuHook {
         if (button == null) {
             return;
         }
+        // Chain rather than replace: while the module menu is switched off the button
+        // must keep whatever long-press behaviour the host installed, otherwise the
+        // module silently removes a feature the target shipped with.
+        View.OnLongClickListener previous = previousLongClickListener(button);
         button.setOnLongClickListener(view -> {
-            if (!menuEnabled(preferences)) {
-                return false;
+            if (menuEnabled(preferences)) {
+                RuntimeTally.hit(FeatureCatalog.QUICK_MENU);
+                QuickSettingsDialog.show(view.getContext(), preferences);
+                return true;
             }
-            QuickSettingsDialog.show(view.getContext(), preferences);
-            return true;
+            return previous != null && previous.onLongClick(view);
         });
+    }
+
+    /**
+     * The host's own long-click listener, read out of the private listener holder.
+     *
+     * <p>{@link View} exposes no getter for it — the listener lives in
+     * {@code View.mListenerInfo.mOnLongClickListener} — so this is best effort and
+     * answers null when the platform does not hand it over. A null answer costs the
+     * host's long-press only while this module's menu is switched off; replacing the
+     * listener unconditionally, which is what this code used to do, cost it always.</p>
+     */
+    private static View.OnLongClickListener previousLongClickListener(View view) {
+        try {
+            Field infoField = View.class.getDeclaredField("mListenerInfo");
+            infoField.setAccessible(true);
+            Object info = infoField.get(view);
+            if (info == null) {
+                return null;
+            }
+            Field listenerField =
+                    info.getClass().getDeclaredField("mOnLongClickListener");
+            listenerField.setAccessible(true);
+            Object listener = listenerField.get(info);
+            return listener instanceof View.OnLongClickListener
+                    ? (View.OnLongClickListener) listener
+                    : null;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            return null;
+        }
     }
 
     private static boolean menuEnabled(SharedPreferences preferences) {

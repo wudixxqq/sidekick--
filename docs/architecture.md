@@ -39,7 +39,8 @@ sidekick-tool 把发现引擎与 Hook 行为完全分开。解析包不导入 li
 ### 快捷菜单、Wi‑Fi、水印与平板模式
 
 - 快捷菜单验证 TopBar 的全部七个 `setButton` 重载、布局完成回调和主界面结果回调；右按钮查询方法由 setter 调用图中的 `(int) -> TextView` 唯一关系得出。逻辑按钮号 8 是稳定 UI 协议常量，不是混淆名称。
-- Wi‑Fi Hook 同时处理 `WifiManager.getConnectionInfo()` 与 `WifiInfo` 的 SSID/BSSID/MAC 公开 getter；Android 11+ 优先用公开 `WifiInfo.Builder` 返回一致对象，始终不写 `mWifiSsid` 等私有 ROM 字段。读取真实 Wi‑Fi 时使用线程内旁路。
+- Wi‑Fi Hook 同时处理 `WifiManager.getConnectionInfo()` 与 `WifiInfo` 的 SSID/BSSID/MAC 公开 getter；Android 11+ 优先用公开 `WifiInfo.Builder` 返回一致对象，始终不写 `mWifiSsid` 等私有 ROM 字段。读取真实 Wi‑Fi 时使用线程内旁路。为消除"连得上、搜不到"这一现实里不可能的自我矛盾，同一功能还接管 `WifiManager.getScanResults()`：若扫描列表里没有配置的 BSSID，就补一条与连接对象同源（共享平台 SSID 持有对象、频率与信号强度取自连接）的条目；构造不出完全一致的条目时**不注入**，只记录原因。
+- `WifiInfo.Builder` 只能设置 SSID、BSSID、网络号、信号强度、安全类型与订阅号，其余字段会保持默认值（无 supplicant 状态、链路速率 0、地址 0），这本身就是未改动设备不可能出现的样子。因此替换对象构造完后由 `hook/WifiInfoFidelity.java` 逐字段把原对象其余状态搬过去，每个字段独立 try/catch：隐藏 API 策略拒绝的字段记为"受限"并显示在诊断面板，而不是用猜测值填补。
 - 水印验证企业管理 API 的无参 boolean 边界。
 - 平板模式要求 Application 静态判定和服务实例判定同时存在，作为两次 Hook 的单项事务。
 
@@ -61,7 +62,9 @@ sidekick-tool 把发现引擎与 Hook 行为完全分开。解析包不导入 li
 2. 同类中读取 protobuf Message int 字段并调用 int 判定的 protobuf 判定；
 3. 同类中调用至少两个 protobuf 判定和一个 int 判定的实例方法。
 
-声明类还必须满足小型类的字段/方法范围、父类和接口结构。模型侧撤回标志 getter 从实例判定的调用链唯一推导，仅用于徽标复核、不额外 Hook；可见“已撤回”徽标入口则从 `getMessageItem()` 返回模型和视图绑定方法对模型的调用数量推导。四个 Hook 必须完整唯一。
+声明类还必须满足小型类的字段/方法范围、父类和接口结构。模型侧撤回标志 getter 从实例判定的调用链唯一推导，仅用于复核候选、不额外 Hook。三个 Hook 必须完整唯一。
+
+> 历史说明：1.0.2 之前该功能还有第四个 Hook，往消息列表项里插入一个带 `app.revoke.badge` 标签、"已撤回"文案和橙色圆角背景的 `TextView`。它是模块自己造出来的视图——标签、颜色、字符串目标应用都不会产生——任何遍历视图树的东西都能一眼找到保留下来的撤回消息，而这个功能的要点只是"消息还在"。徽标与它的 Hook 已一并删除，功能不再改动目标的视图树。
 
 ### 语音转发
 
@@ -96,12 +99,13 @@ Hook 层逐功能创建事务。每次 `intercept` 返回的 HookHandle 必须�
 - 自动扫描与快捷菜单总开关仍来自 Modern API 远程偏好；
 - 位置、Wi-Fi、功能开关及最多 7 条历史写入企业微信自身的私有 SharedPreferences，并由宿主实时读取；
 - 企业微信内选图写入宿主私有暂存文件，只有大小与 Bitmap 边界校验通过后才替换正式照片；
-- 运行时诊断只在内存中持有，用户点击“查看诊断”时由快捷菜单直接渲染并可复制到剪贴板，既不写盘也不投递到模块进程；
+- 运行时诊断只在内存中持有，用户点击“诊断中心”时由快捷菜单直接渲染成可读面板，并可复制面板文本与底层 JSON 到剪贴板，既不写盘也不投递到模块进程；
+- 诊断日志同样只在内存中，固定容量环形缓冲（`hook/DiagnosticLog.java`，96 条），超出丢弃最旧一条，只保留字符串；
 - 目标私有目录内的存储名一律不含模块标识（`local.feature_state.v2`、`local.media_state.v1`、`local.resolver_cache.v10`、`local.apk_digests.v1`、`local_media/`、`local_capture/`），因为该目录对目标进程自身是可枚举的；升级时做一次性迁移并删除旧名条目；
 - 所有设置键、历史和诊断都有白名单或大小限制；
 - 无网络权限、无上传代码。
 
-诊断包含目标版本、完整 APK 指纹、候选状态、方法描述符、证据摘要和实际/预期 Hook 数，不含消息、联系人、账号、路径或公司数据。诊断字段变化时同步提升 `schema`（当前 5）。
+诊断包含目标版本、完整 APK 指纹、候选状态、方法描述符、证据摘要、实际/预期 Hook 数，以及**每项功能的运行期命中次数**（`hook/RuntimeTally.java`）——已安装只说明 Hook 挂上了，命中次数才说明替换分支真的被走到过。面板上的"重新检测"只重跑解析（缓存描述符会对着实时类加载器重新加载与校验），不会二次安装 Hook：首次安装的 Hook 仍在生效，重复安装会在同一方法上叠一层。诊断不含消息、联系人、账号、路径或公司数据。诊断字段变化时同步提升 `schema`（当前 6）。
 
 ## 扩展准则
 

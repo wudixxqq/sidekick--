@@ -13,6 +13,7 @@ import io.github.lqb9.sidekicktool.FeaturePreferences;
 
 public final class SidekickToolModule extends XposedModule {
     private static final String TAG = "sidekick-tool";
+    private static final String SCOPE = "Module";
 
     private volatile SharedPreferences featurePreferences;
     private volatile String processName;
@@ -24,16 +25,17 @@ public final class SidekickToolModule extends XposedModule {
             LivePreferences livePreferences = new LivePreferences(
                     getRemotePreferences(FeaturePreferences.GROUP));
             featurePreferences = livePreferences;
-            log(
+            logAndRecord(
                     livePreferences.remoteListenerRegistered() ? Log.INFO : Log.WARN,
-                    TAG,
                     "Remote preference live updates="
                             + livePreferences.remoteListenerRegistered());
         } catch (RuntimeException error) {
             featurePreferences = null;
-            log(Log.WARN, TAG, "Remote preferences unavailable; all modifying features stay off");
+            logAndRecord(
+                    Log.WARN,
+                    "Remote preferences unavailable; all modifying features stay off");
         }
-        log(Log.INFO, TAG, "Module loaded in " + processName);
+        logAndRecord(Log.INFO, "Module loaded in " + processName);
     }
 
     @Override
@@ -42,7 +44,8 @@ public final class SidekickToolModule extends XposedModule {
             return;
         }
         if (!TargetPackages.PRIMARY.equals(processName)) {
-            log(Log.INFO, TAG, "Skipping resolver in secondary process " + processName);
+            logAndRecord(
+                    Log.INFO, "Skipping resolver in secondary process " + processName);
             return;
         }
 
@@ -70,9 +73,40 @@ public final class SidekickToolModule extends XposedModule {
                 bootstrap.unhook();
                 throw new IllegalStateException("bootstrap hook handle mismatch");
             }
-            log(Log.INFO, TAG, "Bootstrap hook verified: actual/expected=1/1");
+            logAndRecord(Log.INFO, "Bootstrap hook verified: actual/expected=1/1");
         } catch (ReflectiveOperationException | RuntimeException error) {
-            log(Log.ERROR, TAG, "Unable to install the stable Application bootstrap", error);
+            logAndRecord(
+                    Log.ERROR,
+                    "Unable to install the stable Application bootstrap",
+                    error);
+        }
+    }
+
+    /**
+     * Writes one line to the framework log and to the in-memory diagnostic log.
+     *
+     * <p>Named around the inherited {@code log(int, String, String)} rather than
+     * overloading it: a same-signature private method in this subclass would be a
+     * visibility clash, and shadowing the framework entry point would be worse.</p>
+     */
+    private void logAndRecord(int priority, String message) {
+        DiagnosticLog.record(SCOPE, message);
+        try {
+            log(priority, TAG, message);
+        } catch (RuntimeException | LinkageError ignored) {
+            // A lost log line is never worth failing module startup for.
+        }
+    }
+
+    private void logAndRecord(int priority, String message, Throwable error) {
+        String detail = error.getClass().getSimpleName()
+                + (error.getMessage() == null || error.getMessage().isBlank()
+                        ? "" : ": " + error.getMessage());
+        DiagnosticLog.record(SCOPE, message + " -> " + detail);
+        try {
+            log(priority, TAG, message, error);
+        } catch (RuntimeException | LinkageError ignored) {
+            // See above.
         }
     }
 }
