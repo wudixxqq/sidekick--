@@ -161,10 +161,9 @@ final class QuickSettingsDialog {
         locationDetails = detailGroup();
         locationSummary = summaryText();
         locationDetails.addView(locationSummary, matchWidth());
-        locationDetails.addView(fourButtonRow(
+        locationDetails.addView(threeButtonRow(
                 "地图选点", ignored -> openNativeMap(),
                 "手动编辑", ignored -> editLocation(),
-                "粘贴坐标", ignored -> pasteCoordinates(),
                 "历史记录", ignored -> chooseLocationHistory()), matchWidth());
         locationCard.addView(locationDetails, matchWidth());
         addCard(locationCard);
@@ -419,20 +418,6 @@ final class QuickSettingsDialog {
         return row;
     }
 
-    private LinearLayout fourButtonRow(
-            String firstLabel, View.OnClickListener firstListener,
-            String secondLabel, View.OnClickListener secondListener,
-            String thirdLabel, View.OnClickListener thirdListener,
-            String fourthLabel, View.OnClickListener fourthListener) {
-        LinearLayout row = new LinearLayout(activity);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        addRowButton(row, firstLabel, firstListener, 0, dp(3));
-        addRowButton(row, secondLabel, secondListener, dp(3), dp(3));
-        addRowButton(row, thirdLabel, thirdListener, dp(3), dp(3));
-        addRowButton(row, fourthLabel, fourthListener, dp(3), 0);
-        return row;
-    }
-
     private void addRowButton(
             LinearLayout row, String label, View.OnClickListener listener,
             int leftMargin, int rightMargin) {
@@ -577,71 +562,8 @@ final class QuickSettingsDialog {
             }
         }
         showMessage("无法打开企业微信原生地图",
-                "当前版本无法打开原生地图，可改用「手动编辑」或「粘贴坐标」。\n\n"
+                "当前版本无法打开原生地图，可改用「手动编辑」录入坐标。\n\n"
                         + describe(lastFailure));
-    }
-
-    /**
-     * Takes coordinates from anywhere as text.
-     *
-     * <p>This is the fallback that costs nothing: no map to render, no network, no key.
-     * If the clipboard already holds something that parses, it is filled in, so the
-     * common case is one tap.</p>
-     */
-    private void pasteCoordinates() {
-        LinearLayout form = form();
-        EditText field = addLabeledField(
-                form, "粘贴坐标（纬度, 经度）：", clipboardCoordinates(), false);
-        form.addView(text(
-                "支持 26.538664, 106.80582、geo: 链接、地图 App 的分享链接。\n"
-                        + "默认按「纬度, 经度」理解；若第一个数不可能是纬度，会自动交换。",
-                11, SUMMARY_COLOR));
-
-        AlertDialog editor = new AlertDialog.Builder(activity)
-                .setTitle("粘贴坐标")
-                .setView(form)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("保存", null)
-                .create();
-        editor.setOnShowListener(ignored -> editor.getButton(AlertDialog.BUTTON_POSITIVE)
-                .setOnClickListener(button -> {
-                    try {
-                        LocationProfile profile = LocationProfile.parseCoordinates(
-                                field.getText().toString());
-                        RemoteSettingsBridge.UpdateResult result = persistLocation(profile);
-                        notifySaved(result, "GPS信息");
-                        if (result.persisted()) {
-                            editor.dismiss();
-                        }
-                    } catch (RuntimeException error) {
-                        field.setError(error.getMessage());
-                    }
-                }));
-        editor.show();
-    }
-
-    /** The clipboard contents when they already look like coordinates, else empty. */
-    private String clipboardCoordinates() {
-        try {
-            ClipboardManager clipboard =
-                    (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard == null || !clipboard.hasPrimaryClip()) {
-                return "";
-            }
-            ClipData clip = clipboard.getPrimaryClip();
-            if (clip == null || clip.getItemCount() == 0) {
-                return "";
-            }
-            CharSequence text = clip.getItemAt(0).coerceToText(activity);
-            if (text == null) {
-                return "";
-            }
-            String candidate = text.toString();
-            LocationProfile.parseCoordinates(candidate);
-            return candidate;
-        } catch (RuntimeException error) {
-            return "";
-        }
     }
 
     private void editLocation() {
