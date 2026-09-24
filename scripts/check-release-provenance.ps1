@@ -39,11 +39,25 @@ if (-not $Head) {
 }
 
 function Get-GitValue([string[]]$GitArgs, [string]$Label) {
-    $out = & $Git @GitArgs 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "git $Label failed: $out"
+    # Runs git through a redirected Process rather than `& $Git @GitArgs`. In some
+    # hosts inline output from a native program comes back empty and $LASTEXITCODE
+    # stays unset, which would turn "the tree is dirty" into "no answer" and quietly
+    # weaken the check this script exists to perform.
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $Git
+    $startInfo.Arguments = ($GitArgs -join ' ')
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+    $out = $process.StandardOutput.ReadToEnd()
+    $process.WaitForExit()
+    $err = $process.StandardError.ReadToEnd()
+    if ($process.ExitCode -ne 0) {
+        Write-Error ("git $Label failed: " + ($out.Trim() + ' ' + $err.Trim()).Trim())
     }
-    return ($out | Out-String).Trim()
+    return $out.Trim()
 }
 
 if ($Head) {
