@@ -61,6 +61,7 @@ final class QuickSettingsDialog {
     private static final int DIAGNOSTIC_COLOR = Color.rgb(232, 245, 239);
     private static final int DIAGNOSTIC_TEXT_COLOR = Color.rgb(34, 112, 73);
     private static WeakReference<QuickSettingsDialog> active = new WeakReference<>(null);
+    private static String lastBlurState;
 
     private final Activity activity;
     private final SharedPreferences preferences;
@@ -920,15 +921,18 @@ final class QuickSettingsDialog {
     /**
      * Applies the background blur through the platform's own cross-window blur.
      *
-     * <p>It is requested on this dialog's window — a flag plus a blur-behind radius —
-     * and the system compositor does the rest. The module's UI is the only thing being
-     * described; the target's activity, its decor view and its view tree are never
-     * touched, so switching this on leaves nothing behind in the host once the dialog
-     * is dismissed and nothing for a view-tree walk to find while it is open.</p>
+     * <p>It is requested on this dialog's window — {@code FLAG_BLUR_BEHIND} plus a
+     * blur-behind radius — and the system compositor blurs the whole screen behind the
+     * window. The module's UI is the only thing being described; the target's activity,
+     * its decor view and its view tree are never touched, so switching this on leaves
+     * nothing behind in the host once the dialog is dismissed and nothing for a
+     * view-tree walk to find while it is open.</p>
      *
-     * <p>Devices that do not support cross-window blur simply do not blur; the radius
-     * is a request, not a modification, so there is nothing to fall back from and
-     * nothing to clean up on dismiss.</p>
+     * <p>Blur availability is not a property of this app: the platform switches
+     * cross-window blur off on low-end GPUs and temporarily in states such as battery
+     * saver, which is why the result is queried instead of assumed. When it is off the
+     * dim carries the separation on its own, and the outcome is written to the
+     * in-memory log so the diagnostic can say which of the two happened.</p>
      */
     private void applyBlur() {
         if (dialog == null) {
@@ -938,35 +942,66 @@ final class QuickSettingsDialog {
         if (dialogWindow == null) {
             return;
         }
-        dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        dialogWindow.setDimAmount(0.32f);
+        boolean wanted = blur != null && blur.isChecked();
+        boolean blurred = false;
         if (Build.VERSION.SDK_INT >= 31) {
             try {
-                BlurBehind.apply(dialogWindow, blur != null && blur.isChecked());
+                blurred = BlurBehind.apply(dialogWindow, wanted);
             } catch (RuntimeException | LinkageError ignored) {
-                // A window that refuses the flag keeps the ordinary dimmed backdrop.
+                blurred = false;
             }
         }
+        dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        dialogWindow.setDimAmount(wanted && !blurred ? 0.42f : 0.30f);
+        recordBlurState(wanted, blurred);
+    }
+
+    /** One log line per state change, so opening the panel repeatedly cannot flood it. */
+    private static void recordBlurState(boolean wanted, boolean blurred) {
+        String note;
+        if (!wanted) {
+            note = "背景模糊：未开启";
+        } else if (blurred) {
+            note = "背景模糊：已生效（系统跨窗口模糊可用，半径 "
+                    + BlurBehind.RADIUS_PX + " 像素）";
+        } else if (Build.VERSION.SDK_INT < 31) {
+            note = "背景模糊：不可用（系统低于 Android 12）";
+        } else {
+            note = "背景模糊：不可用（系统当前停用了跨窗口模糊）";
+        }
+        if (note.equals(lastBlurState)) {
+            return;
+        }
+        lastBlurState = note;
+        DiagnosticLog.record("UI", note);
     }
 
     @android.annotation.TargetApi(Build.VERSION_CODES.S)
     private static final class BlurBehind {
-        private static final float RADIUS_DP = 48f;
+        /**
+         * In pixels, not dp: the platform documents a 20 px radius as a good depth of
+         * field for blur behind and warns above 150 px. 48 px keeps the strength the
+         * previous view-level effect used.
+         */
+        private static final int RADIUS_PX = 48;
 
         private BlurBehind() {
         }
 
-        static void apply(Window window, boolean enabled) {
+        /** @return whether the blur was actually requested, i.e. the system allows it */
+        static boolean apply(Window window, boolean wanted) {
+            WindowManager manager = (WindowManager) window.getContext()
+                    .getSystemService(Context.WINDOW_SERVICE);
+            boolean blurred = wanted && manager != null && manager.isCrossWindowBlurEnabled();
             WindowManager.LayoutParams attributes = window.getAttributes();
-            float density = window.getContext().getResources().getDisplayMetrics().density;
-            // The radius is in pixels, and the platform clamps it to its own maximum.
-            attributes.setBlurBehindRadius(enabled ? Math.round(RADIUS_DP * density) : 0);
-            if (enabled) {
+            attributes.setBlurBehindRadius(blurred ? RADIUS_PX : 0);
+            if (blurred) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
             } else {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
             }
             window.setAttributes(attributes);
+            return blurred;
         }
     }
 
