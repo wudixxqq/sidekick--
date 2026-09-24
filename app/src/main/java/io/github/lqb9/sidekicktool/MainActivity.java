@@ -119,6 +119,13 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
         informationView.setTextIsSelectable(true);
         page.addView(informationView, spaced());
 
+        // The picker usually opens from the quick menu inside the target app. This entry is
+        // for the first run, when the map key has to be entered, and for checking it later.
+        Button mapPicker = button("地图选点（腾讯地图 Key 设置）");
+        mapPicker.setOnClickListener(ignored -> startActivity(
+                new Intent(this, MapPickerActivity.class)));
+        page.addView(mapPicker, spaced());
+
         TextView project = text(
                 "GitHub 项目  ↗\n" + PROJECT_URL,
                 15,

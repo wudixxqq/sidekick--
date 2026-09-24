@@ -162,7 +162,7 @@ final class QuickSettingsDialog {
         locationSummary = summaryText();
         locationDetails.addView(locationSummary, matchWidth());
         locationDetails.addView(threeButtonRow(
-                "地图选点", ignored -> openNativeMap(),
+                "地图选点", ignored -> openMapPicker(),
                 "手动编辑", ignored -> editLocation(),
                 "历史记录", ignored -> chooseLocationHistory()), matchWidth());
         locationCard.addView(locationDetails, matchWidth());
@@ -539,9 +539,34 @@ final class QuickSettingsDialog {
     }
 
     /**
+     * Opens the location picker that ships with this module.
+     *
+     * <p>The picker is a WebView inside the module app, so the map, its network traffic and
+     * the user's Tencent key all stay out of this process: nothing here loads a map SDK, and
+     * the picked point comes back through the remote preferences, where
+     * {@link MapPickReceiver} applies it. The target's own picker remains the fallback for
+     * the case where the module app cannot be launched at all.</p>
+     */
+    private void openMapPicker() {
+        try {
+            Intent intent = new Intent();
+            intent.setClassName(
+                    BuildConfig.APPLICATION_ID,
+                    BuildConfig.APPLICATION_ID + ".MapPickerActivity");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(intent);
+        } catch (RuntimeException error) {
+            openNativeMap();
+        }
+    }
+
+    /**
      * Opens the target's own location picker.
      *
-     * <p>The component is a candidate rather than a constant: the first name is the one
+     * <p>Fallback path, kept from 1.0.4. Its result is read out of the host activity's
+     * {@code onActivityResult} by {@link QuickMenuHook}, which only works when the target
+     * routes the result back — and on some versions the screen is not reachable at all. The
+     * component is therefore a candidate rather than a constant: the first name is the one
      * this feature was written against, the rest are declared activities whose name
      * also reads like a picker. A name that no longer resolves throws immediately, so
      * trying the list costs nothing when the first entry is right — and turns a rename

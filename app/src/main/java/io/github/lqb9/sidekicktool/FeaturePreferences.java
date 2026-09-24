@@ -24,6 +24,18 @@ public final class FeaturePreferences {
     public static final String KEY_WIFI_MAC = "wifi.mac";
     public static final String KEY_WIFI_HISTORY = "wifi.history";
 
+    // The map picker runs in the module app, which can only reach the hooked process through
+    // the framework's remote preferences. It leaves one request string there; the hooked
+    // process applies it and remembers the request stamp under the second key so a restart
+    // does not apply the same pick twice.
+    //
+    // Both keys stay out of isStringKey/isBooleanKey on purpose. The request must never be
+    // persisted beside the location profile: per-key reads prefer the hooked process's own
+    // store over the remote one, so a persisted copy would shadow the next pick. A
+    // remote-only key cannot be shadowed.
+    public static final String KEY_MAP_PICK = "map.pick.request";
+    public static final String KEY_MAP_PICK_APPLIED = "map.pick.applied";
+
     // The key survives from 1.0.1, but not the implementation: the blur is now asked
     // for on the module's own dialog window (FLAG_BLUR_BEHIND plus a blur-behind
     // radius) and left to the system compositor. The previous version put a

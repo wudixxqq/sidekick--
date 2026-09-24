@@ -6,6 +6,21 @@
     </queries>
 
     <!--
+        The only permission this app asks for.
+
+        The location picker (MapPickerActivity) renders the Tencent H5 picker in this app's
+        own WebView, so the network call belongs to this process and not to the target's.
+        That is the whole point of the design: the target never loads a map SDK, never opens
+        a socket for one, and never sees the user's map key. The cost is this declaration,
+        which is visible to anyone who inspects the APK.
+
+        Before 1.0.5 this app declared nothing at all. Nothing else here uses the network:
+        no feature reports anywhere, and the only URL in the code is the project page that
+        the console opens in a browser.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
         android:forceQueryable is deliberately absent. It used to be set so the target
         app could resolve and start this activity to hand over a diagnostic report. It
         made this app visible in the target's package queries even though the target
@@ -32,6 +47,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            Exported because the quick menu inside the target app is what opens it, and the
+            target is a different package. It exposes no privileged action: the key it holds
+            is stored in this app's private preferences, and the point it produces is written
+            to a preference group only this app and the hooks can read. Its own task keeps the
+            return trip clean — picking a point lands back in the target, not in this console.
+        -->
+        <activity
+            android:name=".MapPickerActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="" />
 
     </application>
 

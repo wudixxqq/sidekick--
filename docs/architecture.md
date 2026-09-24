@@ -39,7 +39,7 @@ sidekick-tool 把发现引擎与 Hook 行为完全分开。解析包不导入 li
 ### 快捷菜单、Wi‑Fi、水印与平板模式
 
 - 快捷菜单验证 TopBar 的全部七个 `setButton` 重载、布局完成回调和主界面结果回调；右按钮查询方法由 setter 调用图中的 `(int) -> TextView` 唯一关系得出。逻辑按钮号 8 是稳定 UI 协议常量，不是混淆名称。
-- 地图选点打开的组件是**候选列表**而不是一个常量：先试历史已知的 `ShareLocationActivity`，再试目标清单里声明、且名字同时含 "location" 与 share/pick/select/choose 的 Activity（`hook/MapPicker.java`）。清单枚举用的是自身包名，不需要任何权限；过滤条件刻意收窄，因为猜错会在目标里打开无关界面。全部失败时不静默：提示改用「手动编辑」录入坐标。
+- 地图选点默认打开**模块 App 自己的选点页**（`MapPickerActivity`，在模块 App 进程内用 WebView 加载腾讯 H5 选点页）。地图、网络请求与使用者自填的 Key 全部留在模块 App 进程：目标进程不加载地图 SDK、不发这些请求、也拿不到 Key。选中的点写成一条远程偏好请求（`map.pick.request`），由 `hook/MapPickReceiver` 在目标进程内按与手填完全相同的事务落库并记入历史，随后刷新已打开的快捷菜单；已应用的请求戳记写在目标进程自己的存储（`map.pick.applied`），否则每次重启都会重复应用同一次选点。请求键**必须只存在于远程偏好**：按键读取时目标进程自己的存储优先于远程存储，若请求也被持久化在目标进程内，旧坐标会把新选的点遮住。目标自带的选点页保留为回退路径，组件是**候选列表**而不是一个常量：先试历史已知的 `ShareLocationActivity`，再试目标清单里声明、且名字同时含 "location" 与 share/pick/select/choose 的 Activity（`hook/MapPicker.java`）。清单枚举用的是自身包名，不需要任何权限；过滤条件刻意收窄，因为猜错会在目标里打开无关界面。全部失败时不静默：提示改用「手动编辑」录入坐标。
 - Wi‑Fi Hook 同时处理 `WifiManager.getConnectionInfo()` 与 `WifiInfo` 的 SSID/BSSID/MAC 公开 getter；Android 11+ 优先用公开 `WifiInfo.Builder` 返回一致对象，始终不写 `mWifiSsid` 等私有 ROM 字段。读取真实 Wi‑Fi 时使用线程内旁路。为消除"连得上、搜不到"这一现实里不可能的自我矛盾，同一功能还接管 `WifiManager.getScanResults()`：若扫描列表里没有配置的 BSSID，就补一条与连接对象同源（共享平台 SSID 持有对象、频率与信号强度取自连接）的条目；构造不出完全一致的条目时**不注入**，只记录原因。
 - `WifiInfo.Builder` 只能设置 SSID、BSSID、网络号、信号强度、安全类型与订阅号，其余字段会保持默认值（无 supplicant 状态、链路速率 0、地址 0），这本身就是未改动设备不可能出现的样子。因此替换对象构造完后由 `hook/WifiInfoFidelity.java` 逐字段把原对象其余状态搬过去，每个字段独立 try/catch：隐藏 API 策略拒绝的字段记为"受限"并显示在诊断面板，而不是用猜测值填补。
 - 水印验证企业管理 API 的无参 boolean 边界。
@@ -96,7 +96,7 @@ Hook 层逐功能创建事务。每次 `intercept` 返回的 HookHandle 必须�
 
 ## 宿主本地数据
 
-功能配置只在企业微信进程内生产和消费，因此不再通过跨应用 ContentProvider 往返模块进程：
+功能配置只在企业微信进程内生产和消费，不再通过跨应用 ContentProvider 往返模块进程。**唯一例外是地图选点**：模块 App 写不了目标进程的私有存储，所以选点结果以一条远程偏好请求（`map.pick.request`）进入目标进程，再由目标进程自己按同一事务落库；落库之后，数据仍然只存在于目标进程内。
 
 - 自动扫描与快捷菜单总开关仍来自 Modern API 远程偏好；
 - 位置、Wi-Fi、功能开关及最多 7 条历史写入企业微信自身的私有 SharedPreferences，并由宿主实时读取；
@@ -107,7 +107,7 @@ Hook 层逐功能创建事务。每次 `intercept` 返回的 HookHandle 必须�
 - 诊断日志同样只在内存中，固定容量环形缓冲（`hook/DiagnosticLog.java`，96 条），超出丢弃最旧一条，只保留字符串；
 - 目标私有目录内的存储名一律不含模块标识（`local.feature_state.v2`、`local.media_state.v1`、`local.resolver_cache.v10`、`local.apk_digests.v1`、`local_media/`、`local_capture/`），因为该目录对目标进程自身是可枚举的；升级时做一次性迁移并删除旧名条目；
 - 所有设置键、历史和诊断都有白名单或大小限制；
-- 无网络权限、无上传代码。
+- 目标进程内没有任何网络调用，也没有上传代码。唯一的 `INTERNET` 权限属于模块 App，且只为地图选点页联网（请求只发往 `apis.map.qq.com`、`mapapi.qq.com` 与腾讯地图瓦片域名）；地图 Key 由使用者自填，只保存在模块 App 私有存储里，仓库与 APK 都不含 Key。
 
 诊断包含目标版本、完整 APK 指纹、候选状态、方法描述符、证据摘要、实际/预期 Hook 数，以及**每项功能的运行期命中次数**（`hook/RuntimeTally.java`）——已安装只说明 Hook 挂上了，命中次数才说明替换分支真的被走到过。面板上的"重新检测"只重跑解析（缓存描述符会对着实时类加载器重新加载与校验），不会二次安装 Hook：首次安装的 Hook 仍在生效，重复安装会在同一方法上叠一层。诊断不含消息、联系人、账号、路径或公司数据。诊断字段变化时同步提升 `schema`（当前 6）。
 

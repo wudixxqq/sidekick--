@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.5
+
+本批主题是「地图选点」：打卡位置从只能手填坐标，变成可以在真实地图上选点，同时不让地图、Key 和地图请求进入企业微信进程。更早几批（1.0.2～1.0.4）的记录仍在下方 "Unreleased" 标题内。
+
+### 地图选点（新功能，含清单变更）
+
+- **选点界面放在模块 App 里。** 新增 `MapPickerActivity`：在模块 App 自己的 WebView 中打开腾讯 H5 选点页（`apis.map.qq.com/tools/locpicker`），把选中的点回传。企业微信进程既不加载地图 SDK，也不发这些请求，更拿不到 Key。
+- **跨进程回传走远程偏好。** 新增 `MapPickValue`（回调与请求共用同一个查询串格式，纯 Java，带单测）、`MapPickClient`（模块 App 侧写入）、`hook/MapPickReceiver`（目标进程侧落库）。请求只使用远程键 `map.pick.request`：按 key 读取时进程内存储优先于远程存储，如果把请求也持久化在目标进程里，旧坐标会把新选的点遮掉。已应用的请求戳记写在目标进程自己的存储（`map.pick.applied`），否则每次重启都会重复应用同一次选点并多写一条历史。
+- **选点回传与手填走同一条事务**：`RemoteSettingsBridge.update` 负责落库、写历史、刷新已打开的快捷菜单（`refreshLocationFromStorage`），所以两种入口的结果完全一致。
+- **`INTERNET` 权限（1.0.4 及更早为零权限）。** 这是本批唯一新增的清单权限，只为选点页联网；请求只发往 `apis.map.qq.com`、`mapapi.qq.com` 与腾讯地图瓦片域名。没有遥测，不上传日志，不自动导出。
+- **Key 由使用者自填**，保存在模块 App 私有存储 `map_picker.xml`；仓库与 APK 都不含 Key（CI 的 Key 扫描规则不变）。控制台新增「地图选点（腾讯地图 Key 设置）」入口用于首次配置，选点页里也带了同一套说明。
+- **`MapPickerActivity` 导出**（`exported="true"`、独立 task、不进最近任务）：快捷菜单在目标进程内，要拉起模块 App 的界面必须导出。它能做的只有显示地图并写 `map.pick.request` 这一个键，已记入 `SECURITY.md` 的已知边界。
+- **企业微信自带选点页降级为回退路径**：仅当模块 App 拉不起来时才尝试，原有 `MapPicker` 候选列表与 `onActivityResult` 读取逻辑保留不动。
+- 真机验证（Redmi K90 Pro Max / HyperOS 3 / Android 16 / 企业微信 5.0.11）：选点页正常出图、可搜索、可点选，回调带回 `name` / `latng` / `addr` / `city`，落库后位置卡片即时刷新。验证用的 Key 为使用者本人所有，未进入仓库。
+
+### 文档
+
+- `README.md`：新增「地图选点（需要你自己的腾讯地图 Key）」一节；「零权限」表述改为「除地图选点的联网权限外无其它权限」。
+- `SECURITY.md`：首段改为如实说明唯一的 `INTERNET` 权限及其流量去向；「已知边界」新增第 4 条，说明导出的选点 Activity 的能力边界。
+
 ## Unreleased
 
 尚未发布的维护性改动。前一批只有文档与测试改动；**本批含行为变更**，见"降低在目标进程内留下的可发现痕迹"。

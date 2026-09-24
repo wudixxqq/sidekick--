@@ -69,6 +69,10 @@ final class CompatibilityCoordinator {
             ((LivePreferences) featurePreferences).attachPersistent(
                     HookProcessStorage.featurePreferences(context));
         }
+        // A location picked in the module app arrives as a remote preference change. This
+        // runs before the resolver switch is consulted: applying a setting is not a hook, and
+        // a pick made while the scan is off should still land when it is switched back on.
+        MapPickReceiver.install(context, featurePreferences);
         if (!resolverEnabled(featurePreferences)) {
             log(module, Log.INFO, "Automatic compatibility scan is disabled");
             return;

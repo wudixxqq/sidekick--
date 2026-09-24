@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.lqb9.sidekicktool"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.0.4"
+        versionCode = 23
+        versionName = "1.0.5"
     }
 
     buildTypes {
