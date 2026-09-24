@@ -39,15 +39,32 @@ final class DiagnosticSummary {
         MUTED
     }
 
-    /** One line of the panel: what it is, what it says, and how to colour it. */
-    record Row(String label, String value, String detail, Level level, boolean chip) {
+    /**
+     * One line of the panel: what it is, what it says, and how to colour it.
+     *
+     * <p>{@code note} sits next to the label on the same line — it is the "how much"
+     * that belongs with the name, such as a hit count. {@code detail} is a second line
+     * and is only used when there is genuinely something extra to say, because a panel
+     * where every row is two lines tall is a panel nobody scrolls.</p>
+     */
+    record Row(
+            String label,
+            String value,
+            String note,
+            String detail,
+            Level level,
+            boolean chip) {
 
-        static Row chip(String label, String value, String detail, Level level) {
-            return new Row(label, value, detail, level, true);
+        static Row chip(String label, String value, Level level) {
+            return new Row(label, value, null, null, level, true);
+        }
+
+        static Row chip(String label, String value, String note, String detail, Level level) {
+            return new Row(label, value, note, detail, level, true);
         }
 
         static Row plain(String label, String value, Level level) {
-            return new Row(label, value, null, level, false);
+            return new Row(label, value, null, null, level, false);
         }
     }
 
@@ -229,17 +246,16 @@ final class DiagnosticSummary {
         for (String featureId : FeatureCatalog.featureIds()) {
             JSONObject installation = installations.get(featureId);
             JSONObject resolution = resolutions.get(featureId);
-            StringBuilder detail = new StringBuilder();
-            detail.append("命中 ").append(hits == null ? 0L : hits.optLong(featureId, 0L))
-                    .append(" 次");
+            // The count rides beside the name so a row is one line tall; only a
+            // sampled value earns a second line, and only when there is one.
+            String note = "命中 "
+                    + (hits == null ? 0L : hits.optLong(featureId, 0L)) + " 次";
             String sample = samples == null ? null : value(samples, featureId, null);
-            if (sample != null) {
-                detail.append(" · 已采样 (").append(sample).append(')');
-            }
             rows.add(Row.chip(
                     featureLabel(featureId),
                     installState(installation, resolution),
-                    detail.toString(),
+                    note,
+                    sample == null ? null : "已采样 (" + sample + ")",
                     installLevel(installation, resolution)));
         }
         return rows;
@@ -248,7 +264,7 @@ final class DiagnosticSummary {
     private static List<Row> locationRows(
             JSONObject configuration, Consistency consistency) {
         List<Row> rows = new ArrayList<>();
-        rows.add(Row.chip("坐标一致性", consistency.label(), null, consistency.level()));
+        rows.add(Row.chip("坐标一致性", consistency.label(), consistency.level()));
         String latitude = configuration == null
                 ? null : value(configuration, "configuredLatitude", null);
         String longitude = configuration == null
@@ -288,7 +304,7 @@ final class DiagnosticSummary {
             // noticing rather than reading as one more neutral fact.
             Level level = note.startsWith("未注入") || note.startsWith("无法")
                     ? Level.WARN : Level.OK;
-            rows.add(Row.chip(label, note, null, level));
+            rows.add(Row.chip(label, note, level));
         }
     }
 
@@ -326,11 +342,14 @@ final class DiagnosticSummary {
                         ? Level.OK : Level.WARN));
         boolean persistent = configuration.optBoolean("targetLocalPreferencesAttached", false);
         boolean live = configuration.optBoolean("liveUpdateListenerRegistered", false);
-        rows.add(Row.chip("状态",
-                (persistent ? "已接管目标私有存储" : "未接管")
-                        + " · " + (live ? "实时更新已注册" : "实时更新未注册"),
-                null,
-                persistent && live ? Level.OK : Level.WARN));
+        // Two rows rather than one long chip: the combined sentence did not fit beside
+        // a label on a phone, and a chip that has to wrap stops reading as a verdict.
+        rows.add(Row.plain("持久化",
+                persistent ? "已接管目标私有存储" : "未接管",
+                persistent ? Level.OK : Level.WARN));
+        rows.add(Row.plain("实时更新",
+                live ? "已注册" : "未注册",
+                live ? Level.OK : Level.WARN));
         return rows;
     }
 

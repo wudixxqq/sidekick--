@@ -106,21 +106,22 @@ public final class DiagnosticSummaryTest {
     }
 
     @Test
-    public void featureRowsCarryChipStateAndHitDetail() throws Exception {
+    public void featureRowsCarryTheCountBesideTheNameAndTheSampleBelow() throws Exception {
         DiagnosticSummary.Row row = row("功能状态", "系统定位");
 
         assertTrue(row.chip());
         assertEquals("已安装 3/3", row.value());
         assertEquals(DiagnosticSummary.Level.OK, row.level());
-        assertTrue(row.detail(), row.detail().contains("命中 12 次"));
-        assertTrue(row.detail(), row.detail().contains("已采样 (26.538664, 106.80582)"));
+        assertEquals("命中 12 次", row.note());
+        assertEquals("已采样 (26.538664, 106.80582)", row.detail());
     }
 
     @Test
     public void aFeatureThatNeverFiredStillReadsAsInstalled() throws Exception {
         DiagnosticSummary.Row row = row("功能状态", "语音转发");
         assertEquals("已安装 1/1", row.value());
-        assertTrue(row.detail(), row.detail().startsWith("命中 0 次"));
+        assertEquals("命中 0 次", row.note());
+        assertNull("没有采样值时不该占第二行", row.detail());
         assertEquals(DiagnosticSummary.Level.OK, row.level());
     }
 

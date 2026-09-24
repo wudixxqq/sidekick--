@@ -145,14 +145,22 @@ final class DiagnosticCenterView {
     private static View row(Context context, DiagnosticSummary.Row row) {
         LinearLayout line = new LinearLayout(context);
         line.setOrientation(LinearLayout.VERTICAL);
-        line.setPadding(0, dp(context, 5), 0, dp(context, 5));
+        line.setPadding(0, dp(context, 3), 0, dp(context, 3));
 
         LinearLayout top = new LinearLayout(context);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView label = body(context, row.label(), 14, TITLE_COLOR);
-        top.addView(label, new LinearLayout.LayoutParams(
+        top.addView(label);
+        if (row.note() != null) {
+            // Beside the name rather than under it: a second line per row doubles the
+            // height of the longest card in the panel for one short number.
+            TextView note = body(context, row.note(), 12, SUMMARY_COLOR);
+            note.setPadding(dp(context, 8), 0, 0, 0);
+            top.addView(note);
+        }
+        top.addView(new View(context), new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         if (row.chip()) {
             top.addView(chip(context, row.value(), row.level()));
@@ -224,7 +232,6 @@ final class DiagnosticCenterView {
         view.setText(text);
         view.setTextSize(sizeSp);
         view.setTextColor(color);
-        view.setLineSpacing(dp(context, 2), 1f);
         return view;
     }
 
