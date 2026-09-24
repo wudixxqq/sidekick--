@@ -104,7 +104,7 @@ python tools/validate_resolver.py /path/to/version-a.apk /path/to/version-b.apk 
    第一次填好 Key 会自动把开关打开，之后随时可以关掉；企业微信那边不需要重启，开关一改即可生效。
 4. 之后每次：企业微信快捷菜单 → 位置 → **地图选点** → 在地图上点选或搜索地点 → 选中即回传，返回企业微信时位置已经更新，并写入历史记录。
 
-- 开关状态由模块 App 折算成一个布尔量后发布到框架的远程偏好（`map.pick.enabled`），企业微信进程只读它来决定按钮行为——目标进程读不到模块 App 的私有存储，也不该去猜。升级模块后由 `MY_PACKAGE_REPLACED` 广播重新发布一次，避免沿用上一个版本留下的旧值。
+- 开关状态由模块 App 折算成一个布尔量后发布到框架的远程偏好（`map.pick.enabled`），企业微信进程只读它来决定按钮行为——目标进程读不到模块 App 的私有存储，也不该去猜。升级模块后由 `MY_PACKAGE_REPLACED` 广播重新发布一次；部分 ROM（HyperOS/MIUI 等对后台自启动管控较严的系统）可能拦下这个广播，**升级后发现「地图选点」还是企业微信自带的地图时，打开一次模块 App 即可**（打开就会重发状态）。
 - Key 只写入模块 App 自己的私有存储（`/data/data/io.github.lqb9.sidekicktool/shared_prefs/map_picker.xml`），不写入企业微信、不随 APK 分发；换机或重装需要重新填。
 - 选点过程产生的请求（`apis.map.qq.com`、`mapapi.qq.com` 与腾讯地图瓦片域名）全部从模块 App 进程发出，企业微信进程不加载地图 SDK、也不发这些请求。这也是本模块唯一声明 `INTERNET` 权限的原因，详见 [SECURITY.md](SECURITY.md)。
 - 回传走 LSPosed 远程偏好：模块 App 写一条 `map.pick.request`，企业微信进程收到变更后按与手填完全相同的事务落库并记入历史。该请求只存在于远程键，不会被企业微信进程自己持久化的旧坐标遮住。
