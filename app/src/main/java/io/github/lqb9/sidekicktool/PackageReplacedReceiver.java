@@ -3,6 +3,7 @@ package io.github.lqb9.sidekicktool;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.util.Log;
 
 /**
  * Republishes the map-picker flag immediately after an upgrade.
@@ -16,12 +17,18 @@ import android.content.Intent;
  */
 public final class PackageReplacedReceiver extends BroadcastReceiver {
 
+    private static final String TAG = "sidekick-tool";
+
     @Override
     public void onReceive(Context context, Intent intent) {
         if (context == null || intent == null
                 || !Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) {
             return;
         }
+        // Logged because this is the only place the app is started without a user action, and
+        // "did the quick menu get told which map to open" is otherwise invisible after an
+        // upgrade: the switch looks the same either way.
+        Log.i(TAG, "Package replaced: republishing the map picker state");
         MapPickState.publish(context);
     }
 }

@@ -76,6 +76,7 @@ public final class MapPickerActivity extends Activity {
     private WebView webView;
     private boolean submitted;
     private boolean loaded;
+    private boolean bindingSwitch;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -142,9 +143,20 @@ public final class MapPickerActivity extends Activity {
         switchRow.addView(switchLabel);
         enableSwitch = new Switch(this);
         enableSwitch.setOnCheckedChangeListener((button, checked) -> {
+            if (bindingSwitch) {
+                return;
+            }
             preferences.edit().putBoolean(MapPickState.ENABLED_STORE, checked).apply();
             MapPickState.publish(this);
             renderConfiguration();
+            if (checked) {
+                // The map was not loaded while the switch was off, so this is the first load.
+                loaded = false;
+                loadPicker();
+            } else {
+                show("已关闭自建地图选点：企业微信「地图选点」会用它自带的地图。"
+                        + "打开开关即可改用这里的地图。");
+            }
         });
         switchRow.addView(enableSwitch);
         configCard.addView(switchRow);
@@ -249,7 +261,11 @@ public final class MapPickerActivity extends Activity {
 
         keyField.setText(key);
         refererField.setText(referer);
+        // Guarded: the listener publishes and reloads, so rendering the stored state must not
+        // look like a user toggle.
+        bindingSwitch = true;
         enableSwitch.setChecked(requested);
+        bindingSwitch = false;
         configPanel.setVisibility(configured ? View.GONE : View.VISIBLE);
         configSummary.setText(configured
                 ? "Key " + mask(key) + " · 应用名 " + referer
