@@ -39,6 +39,8 @@ sidekick-tool 把发现引擎与 Hook 行为完全分开。解析包不导入 li
 ### 快捷菜单、Wi‑Fi、水印与平板模式
 
 - 快捷菜单验证 TopBar 的全部七个 `setButton` 重载、布局完成回调和主界面结果回调；右按钮查询方法由 setter 调用图中的 `(int) -> TextView` 唯一关系得出。逻辑按钮号 8 是稳定 UI 协议常量，不是混淆名称。
+- 地图选点打开的组件是**候选列表**而不是一个常量：先试历史已知的 `ShareLocationActivity`，再试目标清单里声明、且名字同时含 "location" 与 share/pick/select/choose 的 Activity（`hook/MapPicker.java`）。清单枚举用的是自身包名，不需要任何权限；过滤条件刻意收窄，因为猜错会在目标里打开无关界面。失败时不静默：提示改用「手动编辑」或「粘贴坐标」。
+- 「粘贴坐标」是离线兜底：`LocationProfile.parseCoordinates` 从任意文本里取成对坐标，支持 `26.538664, 106.80582`、`geo:` URI、地图 App 分享链接；默认按「纬度, 经度」解释，**只有当第一个数不可能是纬度时才交换**（若干地图服务商是经度在前）。不带小数点的整数对只在顺序无歧义时接受，避免把链接里的 `zoom=17` 当成坐标。这条路径不需要地图、不需要网络、不需要 Key。
 - Wi‑Fi Hook 同时处理 `WifiManager.getConnectionInfo()` 与 `WifiInfo` 的 SSID/BSSID/MAC 公开 getter；Android 11+ 优先用公开 `WifiInfo.Builder` 返回一致对象，始终不写 `mWifiSsid` 等私有 ROM 字段。读取真实 Wi‑Fi 时使用线程内旁路。为消除"连得上、搜不到"这一现实里不可能的自我矛盾，同一功能还接管 `WifiManager.getScanResults()`：若扫描列表里没有配置的 BSSID，就补一条与连接对象同源（共享平台 SSID 持有对象、频率与信号强度取自连接）的条目；构造不出完全一致的条目时**不注入**，只记录原因。
 - `WifiInfo.Builder` 只能设置 SSID、BSSID、网络号、信号强度、安全类型与订阅号，其余字段会保持默认值（无 supplicant 状态、链路速率 0、地址 0），这本身就是未改动设备不可能出现的样子。因此替换对象构造完后由 `hook/WifiInfoFidelity.java` 逐字段把原对象其余状态搬过去，每个字段独立 try/catch：隐藏 API 策略拒绝的字段记为"受限"并显示在诊断面板，而不是用猜测值填补。
 - 水印验证企业管理 API 的无参 boolean 边界。
