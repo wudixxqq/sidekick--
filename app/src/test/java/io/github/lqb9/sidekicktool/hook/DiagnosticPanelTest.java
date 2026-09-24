@@ -173,6 +173,24 @@ public final class DiagnosticPanelTest {
     }
 
     @Test
+    public void exportedFileCarriesThePanelAndTheRawReport() {
+        String panel = DiagnosticPanel.render(report().toString());
+        String text = DiagnosticPanel.exportText(panel, "{\n  \"schema\": 6\n}");
+
+        assertTrue(text, text.startsWith("诊断中心 V1.0.2"));
+        assertTrue(text, text.contains("最近诊断日志："));
+        assertTrue(text, text.contains("===== 原始诊断 JSON ====="));
+        assertTrue(text, text.contains("\"schema\": 6"));
+    }
+
+    @Test
+    public void exportTextToleratesMissingHalves() {
+        String text = DiagnosticPanel.exportText(null, null);
+        assertTrue(text, text.contains("===== 原始诊断 JSON ====="));
+        assertTrue(text, text.endsWith("\n"));
+    }
+
+    @Test
     public void aBlankReportExplainsItselfInsteadOfRenderingNothing() throws Exception {
         assertTrue(DiagnosticPanel.render(null).contains("诊断尚未生成"));
         assertTrue(DiagnosticPanel.render("  ").contains("诊断尚未生成"));

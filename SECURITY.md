@@ -4,7 +4,7 @@
 
 请勿上传目标应用 APK、设备完整日志或未脱敏的崩溃转储。报告应尽量只包含 sidekick-tool 版本、Android 版本、Xposed 框架/API 版本、目标应用版本和最小脱敏复现步骤。
 
-sidekick-tool 不声明任何 Android 权限（`AndroidManifest.xml` 中无 `uses-permission`），也不包含网络或遥测代码。运行时诊断**只在内存中生成**，可由用户在企业微信快捷菜单内查看并复制到剪贴板；它包含目标版本、APK 指纹、方法描述符、Hook 计数与每项功能的运行期命中次数，但**不包含消息、联系人、账号、路径或公司数据**（字段集合见 `hook/RuntimeDiagnosticReport.java`，承诺同时见 `docs/architecture.md` 的“宿主本地数据”一节）。诊断面板下方的"最近诊断日志"同样只在内存中，是一个 96 条的定长环形缓冲（`hook/DiagnosticLog.java`）：内容只有模块自己写下的启动/解析/安装结论，不含文件路径、消息内容或联系人。
+sidekick-tool 不声明任何 Android 权限（`AndroidManifest.xml` 中无 `uses-permission`），也不包含网络或遥测代码。运行时诊断**只在内存中生成**，可由用户在企业微信快捷菜单内查看；它包含目标版本、APK 指纹、方法描述符、Hook 计数与每项功能的运行期命中次数，但**不包含消息、联系人、账号、路径或公司数据**（字段集合见 `hook/RuntimeDiagnosticReport.java`，承诺同时见 `docs/architecture.md` 的“宿主本地数据”一节）。诊断面板下方的"最近诊断日志"同样只在内存中，是一个 96 条的定长环形缓冲（`hook/DiagnosticLog.java`）：内容只有模块自己写下的启动/解析/安装结论，不含文件路径、消息内容或联系人。**唯一会写盘的动作是用户按下「导出日志」**：`hook/DiagnosticExport.java` 把面板文本与完整 JSON 写成一个带时间戳的文件，按 MediaStore 下载集合、公共下载目录、宿主外部私有目录的顺序尝试，三处都失败才回退到剪贴板；模块自身不会自动导出、上传或保留该文件，是否删除由用户决定。
 
 ## 已知边界
 

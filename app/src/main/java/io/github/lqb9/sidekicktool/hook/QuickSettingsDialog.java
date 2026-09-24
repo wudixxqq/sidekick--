@@ -725,8 +725,9 @@ final class QuickSettingsDialog {
         }
         String rendered = RuntimeDiagnosticReport.withLiveState(
                 report, activity, preferences);
+        String panel = DiagnosticPanel.render(rendered);
         TextView body = new TextView(activity);
-        body.setText(DiagnosticPanel.render(rendered));
+        body.setText(panel);
         body.setTextSize(11);
         body.setTextIsSelectable(true);
         body.setTypeface(Typeface.MONOSPACE);
@@ -736,7 +737,7 @@ final class QuickSettingsDialog {
         new AlertDialog.Builder(activity)
                 .setTitle("诊断中心 V" + BuildConfig.VERSION_NAME)
                 .setView(scroll)
-                .setNeutralButton("复制", (ignored, which) -> copyDiagnostic(rendered))
+                .setNeutralButton("导出日志", (ignored, which) -> exportDiagnostic(panel, rendered))
                 .setNegativeButton("关闭", null)
                 .setPositiveButton("重新检测", (ignored, which) -> requestRecheck())
                 .show();
@@ -764,18 +765,44 @@ final class QuickSettingsDialog {
                 Toast.LENGTH_SHORT).show();
     }
 
-    private void copyDiagnostic(String report) {
+    /**
+     * Writes the log where the user can pick it up, and says where that is.
+     *
+     * <p>The clipboard survives as a fallback rather than as the primary path: the
+     * point of the button is to get the text off the device, and a build that refuses
+     * the file write (no Downloads collection, storage permission withheld) can still
+     * hand it over through the clipboard.</p>
+     */
+    private void exportDiagnostic(String panel, String report) {
+        DiagnosticExport.Result result = DiagnosticExport.export(activity, panel, report);
+        if (result.successful()) {
+            Toast.makeText(
+                    activity,
+                    "日志已导出到 " + result.location(),
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (copyToClipboard(DiagnosticPanel.exportText(panel, report))) {
+            Toast.makeText(
+                    activity,
+                    "文件导出失败，日志已复制到剪贴板",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        showMessage("无法导出日志", result.detail());
+    }
+
+    private boolean copyToClipboard(String text) {
         try {
             ClipboardManager clipboard =
                     (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard == null) {
-                showMessage("无法复制", "系统剪贴板不可用。");
-                return;
+                return false;
             }
-            clipboard.setPrimaryClip(ClipData.newPlainText("diagnostic", report));
-            Toast.makeText(activity, "诊断已复制到剪贴板", Toast.LENGTH_SHORT).show();
+            clipboard.setPrimaryClip(ClipData.newPlainText("diagnostic", text));
+            return true;
         } catch (RuntimeException error) {
-            showMessage("无法复制", describe(error));
+            return false;
         }
     }
 

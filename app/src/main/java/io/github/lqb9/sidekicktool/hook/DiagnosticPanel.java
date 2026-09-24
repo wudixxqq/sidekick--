@@ -46,6 +46,23 @@ final class DiagnosticPanel {
     private DiagnosticPanel() {
     }
 
+    /**
+     * The body of the file written by 导出日志: the readable panel first, then the raw
+     * report it was rendered from.
+     *
+     * <p>Both halves travel together on purpose. The panel is what a person reads on
+     * the phone, the JSON is what can be diffed against a later run; a file with only
+     * one of them would send someone back to the device to fetch the other.</p>
+     */
+    static String exportText(String panelText, String rawReport) {
+        StringBuilder text = new StringBuilder();
+        text.append(panelText == null ? "" : panelText);
+        text.append("\n\n===== 原始诊断 JSON =====\n");
+        text.append(rawReport == null ? "" : rawReport);
+        text.append('\n');
+        return text.toString();
+    }
+
     static String render(String report) {
         if (report == null || report.isBlank()) {
             return "诊断尚未生成\n\n解析扫描还没有结束，请稍后再打开一次。";
