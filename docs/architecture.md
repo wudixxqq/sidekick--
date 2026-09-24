@@ -43,6 +43,7 @@ sidekick-tool 把发现引擎与 Hook 行为完全分开。解析包不导入 li
 - `WifiInfo.Builder` 只能设置 SSID、BSSID、网络号、信号强度、安全类型与订阅号，其余字段会保持默认值（无 supplicant 状态、链路速率 0、地址 0），这本身就是未改动设备不可能出现的样子。因此替换对象构造完后由 `hook/WifiInfoFidelity.java` 逐字段把原对象其余状态搬过去，每个字段独立 try/catch：隐藏 API 策略拒绝的字段记为"受限"并显示在诊断面板，而不是用猜测值填补。
 - 水印验证企业管理 API 的无参 boolean 边界。
 - 平板模式要求 Application 静态判定和服务实例判定同时存在，作为两次 Hook 的单项事务。
+- 背景模糊走 Android 12+ 的**跨窗口模糊**：在模块自己那个弹窗的窗口上设 `FLAG_BLUR_BEHIND` 加模糊半径（`setBlurBehindRadius`，单位像素），由系统合成器负责。模块的界面是它唯一描述的对象 —— 目标 Activity、它的 decor view 和视图树都不被触碰，因此开关打开期间没有任何东西可供遍历视图树的人发现，关闭弹窗后也不留残留，不需要清理代码。不支持跨窗口模糊的设备就是不模糊：那是一个请求，不是一次修改。1.0.2 早期实现曾用 `decorView.setRenderEffect()` 直接给宿主挂模糊效果，已按上述方式重做。
 
 ### 照片
 

@@ -24,9 +24,12 @@ public final class FeaturePreferences {
     public static final String KEY_WIFI_MAC = "wifi.mac";
     public static final String KEY_WIFI_HISTORY = "wifi.history";
 
-    // "ui.background_blur" is gone. It put a RenderEffect on the host activity's own
-    // decor view, which is a modification of the target's view tree that outlives the
-    // dialog and has no counterpart in an unmodified client.
+    // The key survives from 1.0.1, but not the implementation: the blur is now asked
+    // for on the module's own dialog window (FLAG_BLUR_BEHIND plus a blur-behind
+    // radius) and left to the system compositor. The previous version put a
+    // RenderEffect on the host activity's decor view, which modified the target's own
+    // view tree and could outlive the dialog.
+    public static final String KEY_BACKGROUND_BLUR = "ui.background_blur";
 
     private FeaturePreferences() {
     }
@@ -41,7 +44,8 @@ public final class FeaturePreferences {
                 || KEY_HIDE_READ_RECEIPT.equals(key)
                 || KEY_ANTI_REVOKE.equals(key)
                 || KEY_TABLET_MODE.equals(key)
-                || KEY_VOICE_FORWARD.equals(key);
+                || KEY_VOICE_FORWARD.equals(key)
+                || KEY_BACKGROUND_BLUR.equals(key);
     }
 
     public static boolean isStringKey(String key) {

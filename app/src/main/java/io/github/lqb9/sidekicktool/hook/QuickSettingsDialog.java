@@ -20,6 +20,8 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -72,6 +74,7 @@ final class QuickSettingsDialog {
     private Switch antiRevoke;
     private Switch receipt;
     private Switch voice;
+    private Switch blur;
     private Switch tablet;
     private LinearLayout locationDetails;
     private LinearLayout photoDetails;
@@ -132,7 +135,10 @@ final class QuickSettingsDialog {
                 .setView(scroll)
                 .setNegativeButton("关闭", null)
                 .create();
-        dialog.setOnShowListener(ignored -> active = new WeakReference<>(this));
+        dialog.setOnShowListener(ignored -> {
+            active = new WeakReference<>(this);
+            applyBlur();
+        });
         dialog.setOnDismissListener(ignored -> {
             if (active.get() == this) {
                 active.clear();
@@ -232,6 +238,11 @@ final class QuickSettingsDialog {
         LinearLayout interfaceCard = card();
         interfaceHeader = expandableHeader();
         interfaceDetails = detailGroup();
+        blur = addDescribedSwitch(
+                interfaceDetails,
+                "企业背景模糊",
+                "用系统背景模糊，不改动企业微信界面",
+                FeaturePreferences.KEY_BACKGROUND_BLUR);
         tablet = addDescribedSwitch(
                 interfaceDetails,
                 "平板模式模拟",
@@ -261,6 +272,10 @@ final class QuickSettingsDialog {
                 this::updateChatHeader);
         bindSwitch(voice, FeaturePreferences.KEY_VOICE_FORWARD, "语音消息转发",
                 this::updateChatHeader);
+        bindSwitch(blur, FeaturePreferences.KEY_BACKGROUND_BLUR, "企业背景模糊", () -> {
+            updateInterfaceHeader();
+            applyBlur();
+        });
         bindSwitch(tablet, FeaturePreferences.KEY_TABLET_MODE, "平板模式模拟",
                 this::updateInterfaceHeader);
 
@@ -880,11 +895,10 @@ final class QuickSettingsDialog {
     }
 
     private void updateInterfaceHeader() {
-        // No counter here any more: the group holds a single switch since the
-        // background-blur option was dropped, and "1/1" reads like noise.
+        int count = checked(blur) + checked(tablet);
         String arrow = interfaceDetails != null
                 && interfaceDetails.getVisibility() == View.VISIBLE ? "⌄" : "›";
-        interfaceHeader.setText("界面兼容设置　" + arrow);
+        interfaceHeader.setText("界面兼容设置　" + count + "/2　" + arrow);
     }
 
     private static int checked(Switch control) {
@@ -901,6 +915,59 @@ final class QuickSettingsDialog {
             return;
         }
         showMessage(label + "未持久化", result.message(label));
+    }
+
+    /**
+     * Applies the background blur through the platform's own cross-window blur.
+     *
+     * <p>It is requested on this dialog's window — a flag plus a blur-behind radius —
+     * and the system compositor does the rest. The module's UI is the only thing being
+     * described; the target's activity, its decor view and its view tree are never
+     * touched, so switching this on leaves nothing behind in the host once the dialog
+     * is dismissed and nothing for a view-tree walk to find while it is open.</p>
+     *
+     * <p>Devices that do not support cross-window blur simply do not blur; the radius
+     * is a request, not a modification, so there is nothing to fall back from and
+     * nothing to clean up on dismiss.</p>
+     */
+    private void applyBlur() {
+        if (dialog == null) {
+            return;
+        }
+        Window dialogWindow = dialog.getWindow();
+        if (dialogWindow == null) {
+            return;
+        }
+        dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        dialogWindow.setDimAmount(0.32f);
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                BlurBehind.apply(dialogWindow, blur != null && blur.isChecked());
+            } catch (RuntimeException | LinkageError ignored) {
+                // A window that refuses the flag keeps the ordinary dimmed backdrop.
+            }
+        }
+    }
+
+    @android.annotation.TargetApi(Build.VERSION_CODES.S)
+    private static final class BlurBehind {
+        private static final float RADIUS_DP = 48f;
+
+        private BlurBehind() {
+        }
+
+        static void apply(Window window, boolean enabled) {
+            WindowManager.LayoutParams attributes = window.getAttributes();
+            float density = window.getContext().getResources().getDisplayMetrics().density;
+            // The radius is in pixels, and the platform clamps it to its own maximum.
+            attributes.setBlurBehindRadius(enabled ? Math.round(RADIUS_DP * density) : 0);
+            if (enabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            }
+            window.setAttributes(attributes);
+        }
     }
 
     private void showMessage(String title, String message) {
