@@ -1,6 +1,7 @@
 package io.github.lqb9.sidekicktool;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
@@ -82,6 +83,17 @@ public final class MapPickValueTest {
         LocationProfile profile = new LocationProfile(30.0d, 120.0d, "名字", "地址");
         String request = MapPickValue.toRequest(profile, 1L);
         assertTrue("request too long: " + request.length(), request.length() < 200);
+    }
+
+    @Test
+    public void thePickerIsReadyOnlyWhenTheSwitchIsOnAndAKeyExists() {
+        assertTrue(MapPickValue.pickerReady(true, "74GBZ-Y5MET", "key20260829"));
+        assertFalse(MapPickValue.pickerReady(false, "74GBZ-Y5MET", "key20260829"));
+        assertFalse(MapPickValue.pickerReady(true, "", "key20260829"));
+        assertFalse(MapPickValue.pickerReady(true, "   ", "key20260829"));
+        assertFalse(MapPickValue.pickerReady(true, null, "key20260829"));
+        assertFalse(MapPickValue.pickerReady(true, "74GBZ-Y5MET", ""));
+        assertFalse(MapPickValue.pickerReady(true, "74GBZ-Y5MET", null));
     }
 
     @Test

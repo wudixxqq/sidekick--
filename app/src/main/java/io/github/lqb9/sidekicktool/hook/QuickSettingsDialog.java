@@ -539,15 +539,21 @@ final class QuickSettingsDialog {
     }
 
     /**
-     * Opens the location picker that ships with this module.
+     * Opens whichever map the user asked for.
      *
-     * <p>The picker is a WebView inside the module app, so the map, its network traffic and
-     * the user's Tencent key all stay out of this process: nothing here loads a map SDK, and
-     * the picked point comes back through the remote preferences, where
-     * {@link MapPickReceiver} applies it. The target's own picker remains the fallback for
-     * the case where the module app cannot be launched at all.</p>
+     * <p>The module app publishes one flag: it is set while the switch on its picker screen is
+     * on <em>and</em> a key pair is filled in. Set, the button opens the module app's picker,
+     * where the map, its network traffic and the key stay out of this process; unset — or
+     * unreadable, or the screen cannot be launched — the button behaves exactly as it did
+     * before, opening the target's own picker. The decision is recorded in the diagnostic log
+     * so a report says which path a press actually took.</p>
      */
     private void openMapPicker() {
+        if (!modulePickerEnabled()) {
+            DiagnosticLog.record("Location", "自建地图选点未启用，改开企业微信自带选点页");
+            openNativeMap();
+            return;
+        }
         try {
             Intent intent = new Intent();
             intent.setClassName(
@@ -555,8 +561,27 @@ final class QuickSettingsDialog {
                     BuildConfig.APPLICATION_ID + ".MapPickerActivity");
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(intent);
+            DiagnosticLog.record("Location", "已打开模块 App 的地图选点");
         } catch (RuntimeException error) {
+            DiagnosticLog.record(
+                    "Location", "模块 App 选点页拉不起来，回退企业微信自带选点页：" + describe(error));
             openNativeMap();
+        }
+    }
+
+    /**
+     * Reads the flag the module app published. Only the module app writes it, and this process
+     * never persists it, so the remote value cannot be shadowed by a stale local one. An
+     * unreadable or missing flag means "not enabled": the built-in picker is the safe default.
+     */
+    private boolean modulePickerEnabled() {
+        if (preferences == null) {
+            return false;
+        }
+        try {
+            return preferences.getBoolean(FeaturePreferences.KEY_MAP_PICK_ENABLED, false);
+        } catch (RuntimeException error) {
+            return false;
         }
     }
 

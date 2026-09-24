@@ -50,6 +50,19 @@ public final class MapPickValue {
                 params.get(PARAM_ADDR));
     }
 
+    /**
+     * Whether the hooked process should open the module app's picker.
+     *
+     * <p>The hooked process cannot read this app's storage, so both halves of the decision —
+     * did the user ask for it, and is there a key pair to use — have to be folded into the one
+     * flag that travels through the remote preferences.</p>
+     */
+    public static boolean pickerReady(boolean requested, String key, String referer) {
+        return requested
+                && key != null && !key.isBlank()
+                && referer != null && !referer.isBlank();
+    }
+
     /** The string the module app leaves in the remote preferences for the hooked process. */
     public static String toRequest(LocationProfile profile, long stamp) {
         return PARAM_NAME + '=' + encode(profile.name())

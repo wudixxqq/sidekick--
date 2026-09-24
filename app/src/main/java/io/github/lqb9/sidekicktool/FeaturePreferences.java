@@ -36,6 +36,13 @@ public final class FeaturePreferences {
     public static final String KEY_MAP_PICK = "map.pick.request";
     public static final String KEY_MAP_PICK_APPLIED = "map.pick.applied";
 
+    // Whether the hooked process should open the module app's picker at all, instead of the
+    // target's own location picker. The module app publishes the *effective* answer — the
+    // switch is on and a key pair is actually filled in — because the quick menu cannot read
+    // the module app's private storage and should not have to guess. Remote-only for the same
+    // reason as the request key above.
+    public static final String KEY_MAP_PICK_ENABLED = "map.pick.enabled";
+
     // The key survives from 1.0.1, but not the implementation: the blur is now asked
     // for on the module's own dialog window (FLAG_BLUR_BEHIND plus a blur-behind
     // radius) and left to the system compositor. The previous version put a

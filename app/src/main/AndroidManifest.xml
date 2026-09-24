@@ -62,6 +62,20 @@
             android:launchMode="singleTop"
             android:taskAffinity="" />
 
+        <!--
+            The map-picker flag lives in the framework's remote preferences, which survive an
+            install, so an upgrade is the one moment it can be stale without anyone touching a
+            switch. This receiver is what republishes it. Not exported: the broadcast comes from
+            the system and is addressed to this package.
+        -->
+        <receiver
+            android:name=".PackageReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>

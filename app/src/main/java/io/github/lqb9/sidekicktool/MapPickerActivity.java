@@ -23,6 +23,7 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -35,6 +36,12 @@ import android.widget.Toast;
  * the framework's remote preferences as a single request string, which the hooked process
  * turns into a saved location profile.</p>
  *
+ * <p>The picker is opt-in. The switch on this screen publishes one flag to the hooked process,
+ * and the quick menu's 地图选点 button opens this screen only while that flag is set; with the
+ * switch off — or with no key filled in — that button keeps opening the target's own picker.
+ * The state line under the switch spells out which of the two will happen, because the key
+ * itself never has to leave this screen.</p>
+ *
  * <p>The key belongs to the user: they create one at lbs.qq.com bound to an application name,
  * and the picker sends that application name as the {@code referer} parameter. Nothing is
  * baked into this build, so a leaked APK leaks no key.</p>
@@ -44,10 +51,6 @@ import android.widget.Toast;
  * the module can read.</p>
  */
 public final class MapPickerActivity extends Activity {
-
-    private static final String PREFS = "map_picker";
-    private static final String KEY_STORE = "picker.key";
-    private static final String REFERER_STORE = "picker.referer";
 
     /** Intercepted before any DNS lookup, so the reserved TLD never resolves. */
     private static final String CALLBACK_HOST = "sidekick-tool.invalid";
@@ -64,8 +67,10 @@ public final class MapPickerActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences preferences;
     private LinearLayout configPanel;
+    private TextView stateView;
     private TextView configSummary;
     private TextView statusView;
+    private Switch enableSwitch;
     private EditText keyField;
     private EditText refererField;
     private WebView webView;
@@ -75,9 +80,12 @@ public final class MapPickerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
+        preferences = MapPickState.preferences(this);
         setContentView(createContent());
         renderConfiguration();
+        // Covers the case where the flag was never published: a fresh install upgrades from a
+        // build that had no switch at all, so the first open settles it for the quick menu.
+        MapPickState.publish(this);
         handler.postDelayed(this::loadPicker, 150L);
     }
 
@@ -104,7 +112,8 @@ public final class MapPickerActivity extends Activity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("选中的位置会直接写成企业微信打卡使用的位置，返回企业微信即可生效。");
+        subtitle.setText("选区内的位置会直接写成企业微信打卡使用的位置。"
+                + "启用后，企业微信快捷菜单的「地图选点」打开的就是这张地图；关闭则继续用企业微信自带的地图。");
         subtitle.setTextSize(12);
         subtitle.setTextColor(SUMMARY_COLOR);
         subtitle.setPadding(dp(20), 0, dp(20), dp(8));
@@ -120,6 +129,32 @@ public final class MapPickerActivity extends Activity {
         cardParams.setMargins(dp(16), dp(4), dp(16), dp(8));
         root.addView(configCard, cardParams);
 
+        LinearLayout switchRow = new LinearLayout(this);
+        switchRow.setOrientation(LinearLayout.HORIZONTAL);
+        switchRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView switchLabel = new TextView(this);
+        switchLabel.setText("启用自建地图选点");
+        switchLabel.setTextSize(15);
+        switchLabel.setTextColor(TITLE_COLOR);
+        switchLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        switchLabel.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        switchRow.addView(switchLabel);
+        enableSwitch = new Switch(this);
+        enableSwitch.setOnCheckedChangeListener((button, checked) -> {
+            preferences.edit().putBoolean(MapPickState.ENABLED_STORE, checked).apply();
+            MapPickState.publish(this);
+            renderConfiguration();
+        });
+        switchRow.addView(enableSwitch);
+        configCard.addView(switchRow);
+
+        stateView = new TextView(this);
+        stateView.setTextSize(12);
+        stateView.setTextColor(SUMMARY_COLOR);
+        stateView.setPadding(0, dp(4), 0, dp(8));
+        configCard.addView(stateView);
+
         LinearLayout summaryRow = new LinearLayout(this);
         summaryRow.setOrientation(LinearLayout.HORIZONTAL);
         summaryRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -130,7 +165,7 @@ public final class MapPickerActivity extends Activity {
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         summaryRow.addView(configSummary);
         TextView edit = new TextView(this);
-        edit.setText("修改");
+        edit.setText("修改 Key");
         edit.setTextSize(13);
         edit.setTextColor(ACCENT_COLOR);
         edit.setPadding(dp(12), dp(4), dp(4), dp(4));
@@ -206,15 +241,24 @@ public final class MapPickerActivity extends Activity {
     }
 
     private void renderConfiguration() {
-        String key = preferences.getString(KEY_STORE, "");
-        String referer = preferences.getString(REFERER_STORE, "");
-        boolean configured = !key.isBlank() && !referer.isBlank();
+        String key = preferences.getString(MapPickState.KEY_STORE, "");
+        String referer = preferences.getString(MapPickState.REFERER_STORE, "");
+        boolean configured = MapPickState.configured(preferences);
+        boolean requested = MapPickState.requested(preferences);
+        boolean effective = MapPickState.effective(preferences);
+
         keyField.setText(key);
         refererField.setText(referer);
+        enableSwitch.setChecked(requested);
         configPanel.setVisibility(configured ? View.GONE : View.VISIBLE);
         configSummary.setText(configured
                 ? "Key " + mask(key) + " · 应用名 " + referer
                 : "还没有配置腾讯地图 Key");
+        stateView.setText(effective
+                ? "已启用：企业微信「地图选点」打开下面这张地图。"
+                : configured
+                        ? "已关闭：企业微信「地图选点」继续使用企业微信自带的地图。"
+                        : "未就绪：填好 Key 与应用名后才会接管企业微信的「地图选点」。");
     }
 
     private void toggleConfig() {
@@ -229,7 +273,15 @@ public final class MapPickerActivity extends Activity {
             show("Key 和应用名都要填");
             return;
         }
-        preferences.edit().putString(KEY_STORE, key).putString(REFERER_STORE, referer).apply();
+        SharedPreferences.Editor editor = preferences.edit()
+                .putString(MapPickState.KEY_STORE, key)
+                .putString(MapPickState.REFERER_STORE, referer);
+        if (!preferences.contains(MapPickState.ENABLED_STORE)) {
+            // Filling in a key is the clearest possible statement of intent.
+            editor.putBoolean(MapPickState.ENABLED_STORE, true);
+        }
+        editor.apply();
+        MapPickState.publish(this);
         renderConfiguration();
         configPanel.setVisibility(View.GONE);
         loaded = false;
@@ -237,10 +289,13 @@ public final class MapPickerActivity extends Activity {
     }
 
     private void loadPicker() {
-        String key = preferences.getString(KEY_STORE, "");
-        String referer = preferences.getString(REFERER_STORE, "");
-        if (key.isBlank() || referer.isBlank()) {
+        if (!MapPickState.configured(preferences)) {
             show("填好 Key 与应用名后开始加载地图");
+            return;
+        }
+        if (!MapPickState.requested(preferences)) {
+            show("已关闭自建地图选点：企业微信「地图选点」会用它自带的地图。"
+                    + "打开上面的开关即可改用这里的地图。");
             return;
         }
         if (loaded || webView == null) {
@@ -249,8 +304,9 @@ public final class MapPickerActivity extends Activity {
         loaded = true;
         show("正在加载地图…");
         webView.loadUrl(REQUEST_URL
-                + "&key=" + Uri.encode(key)
-                + "&referer=" + Uri.encode(referer));
+                + "&key=" + Uri.encode(preferences.getString(MapPickState.KEY_STORE, ""))
+                + "&referer=" + Uri.encode(
+                        preferences.getString(MapPickState.REFERER_STORE, "")));
     }
 
     private static String mask(String key) {

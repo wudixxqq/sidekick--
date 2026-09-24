@@ -63,6 +63,9 @@ public final class MainActivity extends Activity implements SidekickToolApp.Serv
     protected void onStart() {
         super.onStart();
         SidekickToolApp.addServiceStateListener(this, true);
+        // Republish which map the quick menu should open: the flag lives in the remote
+        // preferences, and this is the cheapest moment to make sure it matches the switch.
+        MapPickState.publish(this);
     }
 
     @Override
