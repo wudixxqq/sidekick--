@@ -588,7 +588,7 @@ final class QuickSettingsDialog {
     /**
      * Opens the target's own location picker.
      *
-     * <p>Fallback path, kept from 1.0.4. Its result is read out of the host activity's
+     * <p>Fallback path, kept from the candidate-list batch. Its result is read out of the host activity's
      * {@code onActivityResult} by {@link QuickMenuHook}, which only works when the target
      * routes the result back — and on some versions the screen is not reachable at all. The
      * component is therefore a candidate rather than a constant: the first name is the one

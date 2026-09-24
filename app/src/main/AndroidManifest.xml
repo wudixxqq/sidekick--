@@ -14,7 +14,7 @@
         a socket for one, and never sees the user's map key. The cost is this declaration,
         which is visible to anyone who inspects the APK.
 
-        Before 1.0.5 this app declared nothing at all. Nothing else here uses the network:
+        Until this release the app declared nothing at all. Nothing else here uses the network:
         no feature reports anywhere, and the only URL in the code is the project page that
         the console opens in a browser.
     -->
