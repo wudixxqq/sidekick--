@@ -4,42 +4,26 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 import io.github.lqb9.sidekicktool.resolver.FeatureCatalog;
 
 /**
- * Renders the held runtime report as the panel the quick menu shows.
+ * Renders the held runtime report as the text that 导出日志 writes.
  *
- * <p>Deliberately free of Android types: this is the only part of the diagnostic path
- * that can be unit tested, and it is also the first thing a user reads, so a broken or
+ * <p>The panel on screen and this text are two layouts of the same answers: every
+ * judgement — installed or not, coordinates matching or not — is made in
+ * {@link DiagnosticSummary}, and this class only decides how to spell it out as lines.
+ * Keeping them apart matters because the on-screen version is free to become a row with
+ * a status chip while the exported file has to stay greppable and diffable.</p>
+ *
+ * <p>Deliberately free of Android types: this is the part of the diagnostic path that
+ * can be unit tested, and it is also what someone reads after a failure, so a broken or
  * missing field has to degrade into a readable line rather than into a crash or an
- * empty box. The raw JSON report stays available through the 复制 button for the
- * cases this summary cannot express.</p>
+ * empty box.</p>
  */
 final class DiagnosticPanel {
-
-    /** Feature id to the short label used on the panel. */
-    private static final Map<String, String> LABELS = new LinkedHashMap<>();
-
-    static {
-        LABELS.put(FeatureCatalog.SYSTEM_LOCATION, "系统定位");
-        LABELS.put(FeatureCatalog.TENCENT_LOCATION, "腾讯定位");
-        LABELS.put(FeatureCatalog.WIFI_IDENTITY, "Wi-Fi 身份");
-        LABELS.put(FeatureCatalog.QUICK_MENU, "快捷菜单");
-        LABELS.put(FeatureCatalog.CHAT_WATERMARK, "聊天水印");
-        LABELS.put(FeatureCatalog.PHOTO_REPLACEMENT, "打卡照片");
-        LABELS.put(FeatureCatalog.READ_RECEIPT_GUARD, "已读回执");
-        LABELS.put(FeatureCatalog.ANTI_REVOKE, "撤回保留");
-        LABELS.put(FeatureCatalog.TABLET_MODE, "平板模式");
-        LABELS.put(FeatureCatalog.VOICE_FORWARD, "语音转发");
-    }
-
-    /** Two coordinates closer than this are the same point as far as the panel cares. */
-    private static final double COORDINATE_EPSILON = 1e-6;
 
     private static final int LOG_TAIL = 40;
 
@@ -138,7 +122,7 @@ final class DiagnosticPanel {
         for (String featureId : FeatureCatalog.featureIds()) {
             JSONObject installation = installations.get(featureId);
             JSONObject resolution = resolutions.get(featureId);
-            text.append("  ").append(LABELS.getOrDefault(featureId, featureId)).append("：")
+            text.append("  ").append(DiagnosticSummary.featureLabel(featureId)).append("：")
                     .append(installationState(installation, resolution));
             long count = hits == null ? 0L : hits.optLong(featureId, 0L);
             text.append(" | 命中 ").append(count).append(" 次");
@@ -255,143 +239,44 @@ final class DiagnosticPanel {
         }
     }
 
+    // The rules below live in DiagnosticSummary, which the on-screen panel reads too.
+    // This class only decides how the answers are laid out as text, so the exported
+    // file and the screen can never disagree about what is true.
+
     private static String installationState(JSONObject installation, JSONObject resolution) {
-        if (installation == null) {
-            return "无记录";
-        }
-        int actual = installation.optInt("actualHookCount", 0);
-        int expected = installation.optInt("expectedHookCount", 0);
-        if (installation.optBoolean("success", false)) {
-            return "已安装 " + actual + "/" + expected;
-        }
-        String error = value(installation, "error", null);
-        if (error != null) {
-            return "未安装（" + shorten(error) + "）";
-        }
-        String status = resolution == null ? null : value(resolution, "status", null);
-        return "未安装 " + actual + "/" + expected
-                + (status == null ? "" : "（" + status + "）");
+        return DiagnosticSummary.installState(installation, resolution);
     }
 
     private static String resolvedCount(JSONObject root) {
-        JSONArray resolutions = root.optJSONArray("resolutions");
-        if (resolutions == null) {
-            return "0";
-        }
-        int resolved = 0;
-        for (int index = 0; index < resolutions.length(); index++) {
-            JSONObject item = resolutions.optJSONObject(index);
-            if (item == null) {
-                continue;
-            }
-            String status = value(item, "status", "");
-            if (status.startsWith("RESOLVED")) {
-                resolved++;
-            }
-        }
-        return Integer.toString(resolved);
+        return DiagnosticSummary.resolvedCount(root);
     }
 
-    /**
-     * Compares the substituted coordinates against the configured ones. Only the
-     * substituted values can be checked here: the module never learns what the real
-     * fix would have been, so "通过" means "the hooks that fired agree with the
-     * configuration", not "the configuration is truthful".
-     */
     private static String consistency(JSONObject samples, JSONObject configuration) {
-        if (configuration == null || !configuration.optBoolean("locationProfileComplete", false)) {
-            return "坐标未配置";
-        }
-        Double latitude = configurationDouble(configuration, "configuredLatitude");
-        Double longitude = configurationDouble(configuration, "configuredLongitude");
-        if (latitude == null || longitude == null) {
-            return "坐标未配置";
-        }
-        int compared = 0;
-        for (String featureId : List.of(
-                FeatureCatalog.SYSTEM_LOCATION, FeatureCatalog.TENCENT_LOCATION)) {
-            String sample = samples == null ? null : value(samples, featureId, null);
-            if (sample == null) {
-                continue;
-            }
-            compared++;
-            double[] point = parse(sample);
-            if (point == null
-                    || Math.abs(point[0] - latitude) > COORDINATE_EPSILON
-                    || Math.abs(point[1] - longitude) > COORDINATE_EPSILON) {
-                return "坐标不一致";
-            }
-        }
-        return compared == 0 ? "坐标未采样" : "坐标一致";
+        return DiagnosticSummary.consistency(samples, configuration).label();
     }
 
     private static Double configurationDouble(JSONObject configuration, String key) {
-        Object raw = configuration.opt(key);
-        if (raw instanceof Number) {
-            return ((Number) raw).doubleValue();
-        }
-        if (raw instanceof String) {
-            try {
-                return Double.parseDouble(((String) raw).trim());
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
-        }
-        return null;
+        return DiagnosticSummary.configurationDouble(configuration, key);
     }
 
     private static double[] parse(String sample) {
-        int comma = sample.indexOf(',');
-        if (comma <= 0) {
-            return null;
-        }
-        try {
-            return new double[] {
-                    Double.parseDouble(sample.substring(0, comma).trim()),
-                    Double.parseDouble(sample.substring(comma + 1).trim())
-            };
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+        return DiagnosticSummary.parse(sample);
     }
 
     private static String shorten(String text) {
-        String collapsed = text.replace('\n', ' ').trim();
-        return collapsed.length() > 60 ? collapsed.substring(0, 60) + "…" : collapsed;
+        return DiagnosticSummary.shorten(text);
     }
 
     private static Map<String, JSONObject> index(JSONArray array) {
-        Map<String, JSONObject> index = new LinkedHashMap<>();
-        if (array == null) {
-            return index;
-        }
-        for (int position = 0; position < array.length(); position++) {
-            JSONObject item = array.optJSONObject(position);
-            if (item == null) {
-                continue;
-            }
-            String feature = value(item, "feature", null);
-            if (feature != null) {
-                index.put(feature, item);
-            }
-        }
-        return index;
+        return DiagnosticSummary.index(array);
     }
 
     private static String value(JSONObject object, String key, String fallback) {
-        if (object == null) {
-            return fallback;
-        }
-        Object raw = object.opt(key);
-        if (raw == null || raw == JSONObject.NULL) {
-            return fallback;
-        }
-        String text = raw instanceof String ? (String) raw : String.valueOf(raw);
-        return text.isEmpty() ? fallback : text;
+        return DiagnosticSummary.value(object, key, fallback);
     }
 
     /** Exposed for the panel tests: the coordinate formatter the hooks use. */
     static String coordinates(double latitude, double longitude) {
-        return String.format(Locale.ROOT, "%s, %s", latitude, longitude);
+        return DiagnosticSummary.coordinates(latitude, longitude);
     }
 }

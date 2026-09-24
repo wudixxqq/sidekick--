@@ -48,6 +48,9 @@ final class QuickSettingsDialog {
     static final int REQUEST_NATIVE_LOCATION = 0x5754;
     static final int REQUEST_PHOTO_IMPORT = 0x5755;
 
+    /** How many log lines the on-screen panel shows; the exported file keeps them all. */
+    private static final int DIAGNOSTIC_LOG_TAIL = 40;
+
     private static final String MAP_ACTIVITY =
             "com.tencent.wework.enterprise.attendance.controller.ShareLocationActivity";
     private static final int TITLE_COLOR = Color.rgb(32, 33, 36);
@@ -742,16 +745,17 @@ final class QuickSettingsDialog {
         String rendered = RuntimeDiagnosticReport.withLiveState(
                 report, activity, preferences);
         String panel = DiagnosticPanel.render(rendered);
-        TextView body = new TextView(activity);
-        body.setText(panel);
-        body.setTextSize(11);
-        body.setTextIsSelectable(true);
-        body.setTypeface(Typeface.MONOSPACE);
-        body.setPadding(dp(12), dp(8), dp(12), dp(8));
+        // The screen gets the same answers as the file, in the module's own visual
+        // language; the text above is what 导出日志 writes.
+        View content = DiagnosticCenterView.build(
+                activity,
+                DiagnosticSummary.from(rendered, DIAGNOSTIC_LOG_TAIL));
         ScrollView scroll = new ScrollView(activity);
-        scroll.addView(body);
+        scroll.setFillViewport(true);
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT));
         new AlertDialog.Builder(activity)
-                .setTitle("诊断中心 V" + BuildConfig.VERSION_NAME)
                 .setView(scroll)
                 .setNeutralButton("导出日志", (ignored, which) -> exportDiagnostic(panel, rendered))
                 .setNegativeButton("关闭", null)
