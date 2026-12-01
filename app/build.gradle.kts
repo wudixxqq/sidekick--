@@ -23,11 +23,12 @@ android {
         debug {
             applicationIdSuffix = ".debug"
         }
-        release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles("proguard-rules.pro")
-        }
+     release {
+    signingConfig = signingConfigs.getByName("debug")
+    isMinifyEnabled = true
+    isShrinkResources = true
+    proguardFiles("proguard-rules.pro")
+}
     }
 
     buildFeatures {
